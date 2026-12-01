@@ -26,10 +26,15 @@ const DEFAULT_MOCK_RESULT = Object.freeze({
   title: "Mock task",
   summary: "Mock AI interpretation for local development.",
   category: "general",
+  primarySkill: null,
   skills: [],
-  budget: { currency: "INR", minMinor: null, maxMinor: null },
-  location: { text: "Agra", remote: false },
+  mode: "on_site",
+  currency: "INR",
+  budget: null,
+  location: null,
+  schedule: null,
   requirements: [],
+  confidence: 0.5,
 });
 
 function normalizeTimeout(timeoutMs) {

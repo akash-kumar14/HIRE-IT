@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-01
-**Current focus:** M4.2 — `POST /tasks/interpret` with schema validation
-**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1 done).
+**Current focus:** M4.3 — Task draft create/update/read preserving original text
+**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.2 done).
 
 ## Milestones
 
@@ -13,7 +13,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M1 | Foundation | Done | M1.1–M1.11 done; CI and test harness in place |
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7 and M3.8a–M3.8c done |
-| M4 | AI-assisted task creation | In progress | M4.1 done; M4.2–M4.7 remain |
+| M4 | AI-assisted task creation | In progress | M4.1–M4.2 done; M4.3–M4.7 remain |
 | M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
@@ -72,7 +72,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 
 ### M4 — AI-assisted task creation
 - [x] M4.1 Gemini adapter (timeout, mock, structured parsing)
-- [ ] M4.2 `POST /tasks/interpret` with schema validation
+- [x] M4.2 `POST /tasks/interpret` with schema validation
 - [ ] M4.3 Task draft create/update/read preserving original text
 - [ ] M4.4 State machine and publish with customer approval
 - [ ] M4.5 AI usage records, limits, rate limiting
@@ -338,10 +338,21 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-01 | `npm run lint` (M4.1) | Pass | 0 errors, 0 warnings |
 | 2026-12-01 | `npm test` (M4.1) | Pass | 29 unit test files, 180 tests; AI adapter, structured-output validation, timeout, and mock covered |
 | 2026-12-01 | `npm run build` (M4.1) | Pass | Production build succeeds; no route changes |
+| 2026-12-01 | `npm run lint` (M4.2) | Pass | 0 errors, 0 warnings |
+| 2026-12-01 | `npm test` (M4.2) | Pass | 30 unit test files, 192 tests; interpretation schema, prompt guard, request validation, and mock adapter covered |
+| 2026-12-01 | `npx vitest run --config vitest.integration.config.js tests/integration/task-interpretation.test.js` (M4.2) | Pass | 3 tests: verified-customer interpretation, invalid body 422, unauthenticated 401 |
+| 2026-12-01 | `npm run build` (M4.2) | Pass | `/api/v1/tasks/interpret` compiles as a dynamic route |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-01 — M4.2 — `POST /tasks/interpret`
+
+- Changed: added `src/modules/tasks/task-interpretation.js` (Gemini-compatible JSON schema for task extraction, injection-guarded system prompt and description delimiter, and output normalization); `src/modules/tasks/task-interpretation.validation.js` (`description` required and capped at 2000 characters); `src/modules/tasks/task-interpretation.service.js` (`interpretTask` calling the provider-neutral adapter with schema, prompt, and 15s timeout, returning interpretation plus provider/model/usage for later persistence); and `src/app/api/v1/tasks/interpret/route.js` (verified-customer-only `POST` using the standard envelope). Extended the M4.1 structured-output validator with `nullable` and `maxItems` support, and aligned the AI mock default result with the interpretation schema. Added `tests/unit/task-interpretation.test.js` and `tests/integration/task-interpretation.test.js`. No schema, migration, spec, or ADR changes.
+- Tests: lint pass; unit pass (30 files / 192 tests); integration pass (3 task-interpretation tests against Postgres); production build pass with `/api/v1/tasks/interpret` dynamic.
+- Blockers: none. The endpoint returns the interpretation only; AI usage persistence is deferred to M4.5, task draft persistence to M4.3, and the constrained correction retry to M4.6.
+- Next step: M4.3 — task draft create/update/read storing the original description separately from the interpretation.
 
 ### 2026-12-01 — M4.1 — Gemini adapter
 
