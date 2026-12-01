@@ -2,9 +2,9 @@
 
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
-**Last updated:** 2026-11-28
-**Current focus:** M4.1 — Gemini adapter (timeout, mock, structured parsing)
-**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 not started.
+**Last updated:** 2026-12-01
+**Current focus:** M4.2 — `POST /tasks/interpret` with schema validation
+**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1 done).
 
 ## Milestones
 
@@ -13,7 +13,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M1 | Foundation | Done | M1.1–M1.11 done; CI and test harness in place |
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7 and M3.8a–M3.8c done |
-| M4 | AI-assisted task creation | Not started | Phases M4.1–M4.7 |
+| M4 | AI-assisted task creation | In progress | M4.1 done; M4.2–M4.7 remain |
 | M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
@@ -71,7 +71,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
   - [x] M3.8c Admin category, skill, and requirement forms
 
 ### M4 — AI-assisted task creation
-- [ ] M4.1 Gemini adapter (timeout, mock, structured parsing)
+- [x] M4.1 Gemini adapter (timeout, mock, structured parsing)
 - [ ] M4.2 `POST /tasks/interpret` with schema validation
 - [ ] M4.3 Task draft create/update/read preserving original text
 - [ ] M4.4 State machine and publish with customer approval
@@ -335,10 +335,20 @@ Test harness is available from M1.11; record runs here:
 | 2026-11-28 | `npm test` (M3.8c) | Pass | 28 unit test files, 167 tests; admin payload builders and catalog data aggregation covered |
 | 2026-11-28 | `npm run build` (M3.8c) | Pass | `/admin/catalog` compiles as a dynamic route; all M3 routes unchanged |
 | 2026-11-28 | `npm run test:e2e -- --list` (M3.8c) | Pass | 1 Playwright health smoke test discovered; browsers still not installed locally |
+| 2026-12-01 | `npm run lint` (M4.1) | Pass | 0 errors, 0 warnings |
+| 2026-12-01 | `npm test` (M4.1) | Pass | 29 unit test files, 180 tests; AI adapter, structured-output validation, timeout, and mock covered |
+| 2026-12-01 | `npm run build` (M4.1) | Pass | Production build succeeds; no route changes |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-01 — M4.1 — Gemini adapter
+
+- Changed: added `src/infrastructure/ai/errors.js` (`AiUnavailableError` 503, `AiTimeoutError` 504, `AiInvalidResponseError` 502); `src/infrastructure/ai/structured-output.js` (JSON parse plus a dependency-free JSON-schema-subset validator and `toGeminiSchema` reducer matching Gemini's supported keywords); `src/infrastructure/ai/index.js` (`getAiAdapter` factory with a provider-neutral `generateStructured` contract, Gemini REST adapter using the `x-goog-api-key` header and `responseMimeType: application/json` structured output, an `AbortController` timeout, usage-token mapping, and a deterministic in-memory mock refused in production). Extended `src/lib/config/env.js` with `AI_DRIVER` (`gemini`/`mock`) and `GEMINI_MODEL`, and documented them in `.env.example`. Added `tests/unit/ai-adapter.test.js`. No schema, migration, API route, or ADR changes.
+- Tests: lint pass; unit pass (29 files / 180 tests); production build pass.
+- Blockers: none. The mock's default result is a generic task-interpretation shape that M4.2 should align with the real interpretation schema.
+- Next step: M4.2 — `POST /tasks/interpret` with prompt, schema validation, and invalid-shape rejection.
 
 ### 2026-11-28 — M3.8c — Admin category, skill, and requirement forms
 
