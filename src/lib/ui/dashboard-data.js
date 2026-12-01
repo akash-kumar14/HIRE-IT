@@ -1,11 +1,17 @@
 import { getDb } from "@/lib/db/client.js";
-import { listCategories } from "@/modules/categories/catalog.service.js";
+import {
+  listCategories,
+  listSkillsByCategory,
+} from "@/modules/categories/catalog.service.js";
 import { listApplications } from "@/modules/providers/application-review.service.js";
 import {
   ProviderProfileNotFoundError,
   getOwnProviderProfile,
 } from "@/modules/providers/provider-applications.service.js";
-import { listOwnVerifications } from "@/modules/providers/verification.service.js";
+import {
+  listOwnVerifications,
+  listRequirementsByCategory,
+} from "@/modules/providers/verification.service.js";
 import {
   getOwnAvailability,
   listOwnServiceAreas,
@@ -69,6 +75,28 @@ export async function getProviderDashboardData(user, options = {}) {
     weeklySlots: availability.weeklySlots,
     isAvailable: availability.isAvailable,
     expiredVerificationCount: countExpiredVerifications(verifications),
+  };
+}
+
+export async function getAdminCatalogData(options = {}) {
+  const { database = getDb() } = options;
+  const { items } = await listCategories({ limit: 100 }, { database });
+
+  return {
+    categories: await Promise.all(
+      items.map(async (category) => {
+        const [skills, requirements] = await Promise.all([
+          listSkillsByCategory(category.id, { limit: 100 }, { database }),
+          listRequirementsByCategory(category.id, { limit: 100 }, { database }),
+        ]);
+
+        return {
+          ...category,
+          skills: skills.items,
+          requirements: requirements.items,
+        };
+      }),
+    ),
   };
 }
 
