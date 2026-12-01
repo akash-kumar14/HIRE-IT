@@ -57,6 +57,10 @@ function validateValue(value, schema, path) {
     return;
   }
 
+  if (value === null && schema.nullable === true) {
+    return;
+  }
+
   if (!matchesType(value, schema.type)) {
     fail(path, `expected ${describeType(schema.type)} but received ${Array.isArray(value) ? "array" : value === null ? "null" : typeof value}`);
   }
@@ -89,6 +93,9 @@ function validateValue(value, schema, path) {
     }
     if (schema.minItems !== undefined && value.length < schema.minItems) {
       fail(path, `had fewer than ${schema.minItems} items`);
+    }
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) {
+      fail(path, `had more than ${schema.maxItems} items`);
     }
     return;
   }
