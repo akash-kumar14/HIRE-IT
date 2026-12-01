@@ -40,6 +40,7 @@ describe("getShellNavigation", () => {
     ]);
     expect(getShellNavigation("admin")).toEqual([
       { href: "/admin", label: "Overview" },
+      { href: "/admin/catalog", label: "Catalog" },
       { href: "/mfa/verify", label: "Security" },
     ]);
   });

@@ -2,9 +2,9 @@
 
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
-**Last updated:** 2026-11-27
-**Current focus:** M3.8c — Admin category, skill, and verification forms
-**Overall status:** Documentation baseline complete; M1 and M2 done; M3.1–M3.7 done; M3.8a and M3.8b done; M3.8c remains.
+**Last updated:** 2026-11-28
+**Current focus:** M4.1 — Gemini adapter (timeout, mock, structured parsing)
+**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 not started.
 
 ## Milestones
 
@@ -12,7 +12,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 |---|---|---|---|
 | M1 | Foundation | Done | M1.1–M1.11 done; CI and test harness in place |
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
-| M3 | Provider applications and verification | In progress | M3.1–M3.7 and M3.8a–M3.8b done; M3.8c remains |
+| M3 | Provider applications and verification | Done | M3.1–M3.7 and M3.8a–M3.8c done |
 | M4 | AI-assisted task creation | Not started | Phases M4.1–M4.7 |
 | M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
@@ -65,10 +65,10 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M3.5 Admin application review with audited decisions
 - [x] M3.6 Service areas and availability endpoints
 - [x] M3.7 Qualification expiry enforcement and M3 tests
-- [ ] M3.8 Role dashboard data and forms (split into M3.8a / M3.8b / M3.8c)
+- [x] M3.8 Role dashboard data and forms (split into M3.8a / M3.8b / M3.8c)
   - [x] M3.8a Role dashboard data surfaces
   - [x] M3.8b Provider application form
-  - [ ] M3.8c Admin category, skill, and requirement forms
+  - [x] M3.8c Admin category, skill, and requirement forms
 
 ### M4 — AI-assisted task creation
 - [ ] M4.1 Gemini adapter (timeout, mock, structured parsing)
@@ -331,10 +331,21 @@ Test harness is available from M1.11; record runs here:
 | 2026-11-27 | `npx vitest run --config vitest.integration.config.js tests/integration/auth-routes.test.js` | Pass | 5 auth route tests including valid login and suspended-user rejection |
 | 2026-11-27 | `next start` login probe after IPv4 fix | Pass | Dummy credentials return 401 `INVALID_CREDENTIALS`; no 503 or generic 500 |
 | 2026-11-27 | Local dev user verification flag update | Pass | `selected local test account` now has `email_verified_at`; no code changes |
+| 2026-11-28 | `npm run lint` (M3.8c) | Pass | 0 errors, 0 warnings |
+| 2026-11-28 | `npm test` (M3.8c) | Pass | 28 unit test files, 167 tests; admin payload builders and catalog data aggregation covered |
+| 2026-11-28 | `npm run build` (M3.8c) | Pass | `/admin/catalog` compiles as a dynamic route; all M3 routes unchanged |
+| 2026-11-28 | `npm run test:e2e -- --list` (M3.8c) | Pass | 1 Playwright health smoke test discovered; browsers still not installed locally |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-11-28 — M3.8c — Admin category, skill, and requirement forms
+
+- Changed: added `src/app/admin/catalog/page.js` with create forms for categories, skills, and verification requirements plus a read-only catalog summary. Added `src/components/admin/catalog-forms.js` (thin client forms posting to the existing MFA-gated `/api/v1/admin/categories`, `/api/v1/admin/skills`, and `/api/v1/admin/verification-requirements` endpoints), `src/lib/ui/admin-catalog-form.js` (pure payload builders with client-side normalization), and `getAdminCatalogData()` in `src/lib/ui/dashboard-data.js` to supply categories with their active skills and requirements. Linked the catalog from `src/app/admin/page.js` and the admin shell navigation. Added `tests/unit/admin-catalog-form.test.js` and extended `tests/unit/dashboard-data.test.js` and `tests/unit/ui-shell.test.js`. No schema, migration, API, spec, or ADR changes.
+- Tests: lint pass; unit pass (28 files / 167 tests); production build pass with `/admin/catalog` dynamic; Playwright discovery pass. Full integration was not rerun because this phase adds UI only and changes no API, service, or DB behavior; M3.7's 68-passed run remains the latest backend result.
+- Blockers: none. Browser-backed admin form journeys remain unrun locally because Playwright browsers are not installed. Verification requirements are create-only because no update endpoint exists.
+- Next step: M4.1 — Gemini adapter with timeout, mock, and structured output parsing.
 
 ### 2026-11-27 — Local test setup — Provider email verification bypass
 

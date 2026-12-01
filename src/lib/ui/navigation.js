@@ -7,6 +7,7 @@ const NAVIGATION = {
   ],
   admin: [
     { href: "/admin", label: "Overview" },
+    { href: "/admin/catalog", label: "Catalog" },
     { href: "/mfa/verify", label: "Security" },
   ],
 };

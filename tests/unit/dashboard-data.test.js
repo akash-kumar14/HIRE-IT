@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   countExpiredVerifications,
+  getAdminCatalogData,
   getAdminDashboardData,
   getCustomerDashboardData,
   getProviderDashboardData,
@@ -10,15 +11,22 @@ import {
   ProviderProfileNotFoundError,
   getOwnProviderProfile,
 } from "@/modules/providers/provider-applications.service.js";
-import { listOwnVerifications } from "@/modules/providers/verification.service.js";
+import {
+  listOwnVerifications,
+  listRequirementsByCategory,
+} from "@/modules/providers/verification.service.js";
 import {
   getOwnAvailability,
   listOwnServiceAreas,
 } from "@/modules/providers/provider-settings.service.js";
-import { listCategories } from "@/modules/categories/catalog.service.js";
+import {
+  listCategories,
+  listSkillsByCategory,
+} from "@/modules/categories/catalog.service.js";
 
 vi.mock("@/modules/categories/catalog.service.js", () => ({
   listCategories: vi.fn(),
+  listSkillsByCategory: vi.fn(),
 }));
 vi.mock("@/modules/providers/application-review.service.js", () => ({
   listApplications: vi.fn(),
@@ -29,6 +37,7 @@ vi.mock("@/modules/providers/provider-applications.service.js", () => ({
 }));
 vi.mock("@/modules/providers/verification.service.js", () => ({
   listOwnVerifications: vi.fn(),
+  listRequirementsByCategory: vi.fn(),
 }));
 vi.mock("@/modules/providers/provider-settings.service.js", () => ({
   getOwnAvailability: vi.fn(),
@@ -134,6 +143,44 @@ describe("role dashboard data", () => {
       categoryCount: 4,
     });
     expect(result.pendingApplications).toHaveLength(1);
+  });
+
+  it("builds admin catalog data with skills and requirements per category", async () => {
+    listCategories.mockResolvedValue({
+      items: [{ id: "category-1", name: "Plumbing", slug: "plumbing" }],
+      total: 1,
+    });
+    listSkillsByCategory.mockResolvedValue({
+      items: [{ id: "skill-1", name: "Pipe fitting" }],
+      total: 1,
+    });
+    listRequirementsByCategory.mockResolvedValue({
+      items: [{ id: "requirement-1", name: "License", isRequired: true }],
+      total: 1,
+    });
+
+    const result = await getAdminCatalogData({ database });
+
+    expect(listCategories).toHaveBeenCalledWith({ limit: 100 }, { database });
+    expect(listSkillsByCategory).toHaveBeenCalledWith(
+      "category-1",
+      { limit: 100 },
+      { database },
+    );
+    expect(listRequirementsByCategory).toHaveBeenCalledWith(
+      "category-1",
+      { limit: 100 },
+      { database },
+    );
+    expect(result.categories).toEqual([
+      {
+        id: "category-1",
+        name: "Plumbing",
+        slug: "plumbing",
+        skills: [{ id: "skill-1", name: "Pipe fitting" }],
+        requirements: [{ id: "requirement-1", name: "License", isRequired: true }],
+      },
+    ]);
   });
 
   it("counts expired verifications without mutating input", () => {

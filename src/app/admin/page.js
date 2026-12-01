@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { SummaryCard } from "@/components/dashboard/summary-card.js";
 import { getAdminDashboardData } from "@/lib/ui/dashboard-data.js";
 
@@ -65,11 +66,13 @@ export default async function AdminOverviewPage() {
       </div>
 
       <section className="rounded-lg border border-border bg-surface p-6 shadow-sm">
-        <h2 className="text-xl font-semibold">Management forms</h2>
+        <h2 className="text-xl font-semibold">Catalog management</h2>
         <p className="mt-3 text-sm text-ink-muted">
-          Category, skill, and verification requirement forms are added in M3.8c. They will use
-          the existing admin endpoints.
+          Create and review categories, skills, and verification requirements.
         </p>
+        <Link href="/admin/catalog" className="mt-4 inline-flex font-medium text-brand">
+          Open catalog forms
+        </Link>
       </section>
     </section>
   );
