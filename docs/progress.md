@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-01
-**Current focus:** M4.3 — Task draft create/update/read preserving original text
-**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.2 done).
+**Current focus:** M4.4 — Task state machine and publish flow with mandatory customer approval
+**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.3 done).
 
 ## Milestones
 
@@ -13,7 +13,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M1 | Foundation | Done | M1.1–M1.11 done; CI and test harness in place |
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7 and M3.8a–M3.8c done |
-| M4 | AI-assisted task creation | In progress | M4.1–M4.2 done; M4.3–M4.7 remain |
+| M4 | AI-assisted task creation | In progress | M4.1–M4.3 done; M4.4–M4.7 remain |
 | M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
@@ -73,7 +73,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 ### M4 — AI-assisted task creation
 - [x] M4.1 Gemini adapter (timeout, mock, structured parsing)
 - [x] M4.2 `POST /tasks/interpret` with schema validation
-- [ ] M4.3 Task draft create/update/read preserving original text
+- [x] M4.3 Task draft create/update/read preserving original text
 - [ ] M4.4 State machine and publish with customer approval
 - [ ] M4.5 AI usage records, limits, rate limiting
 - [ ] M4.6 Correction retry then manual fallback
@@ -342,10 +342,21 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-01 | `npm test` (M4.2) | Pass | 30 unit test files, 192 tests; interpretation schema, prompt guard, request validation, and mock adapter covered |
 | 2026-12-01 | `npx vitest run --config vitest.integration.config.js tests/integration/task-interpretation.test.js` (M4.2) | Pass | 3 tests: verified-customer interpretation, invalid body 422, unauthenticated 401 |
 | 2026-12-01 | `npm run build` (M4.2) | Pass | `/api/v1/tasks/interpret` compiles as a dynamic route |
+| 2026-12-01 | `npm run lint` (M4.3) | Pass | 0 errors, 0 warnings |
+| 2026-12-01 | `npm test` (M4.3) | Pass | 31 unit test files, 201 tests; draft validation, status filter, and DTO mapping covered |
+| 2026-12-01 | `npx vitest run --config vitest.integration.config.js tests/integration/task-drafts.test.js` (M4.3) | Pass | 7 tests: create/read/list/update, ownership 404, non-draft 409, invalid reference 422, unauthenticated 401 |
+| 2026-12-01 | `npm run build` (M4.3) | Pass | `/api/v1/tasks` and `/api/v1/tasks/[id]` compile as dynamic routes |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-01 — M4.3 — Task drafts
+
+- Changed: added `src/modules/tasks/task-drafts.validation.js` (create/update payload validation with minor-unit budget, INR-only currency, mode/status enums, nullable clears, and pagination/status-filter parsing); `src/modules/tasks/task-drafts.service.js` (owner-scoped `createTask`, `getOwnTask`, `listOwnTasks`, and `updateTask`; draft-only edits returning `TASK_NOT_EDITABLE`; active category/skill reference checks; and a `toCustomerTask` DTO that omits internal metadata); `src/app/api/v1/tasks/route.js` (`GET` list, `POST` create); and `src/app/api/v1/tasks/[id]/route.js` (`GET` read, `PATCH` update). Original and interpreted descriptions are stored in separate columns. Added `tests/unit/task-drafts.test.js` and `tests/integration/task-drafts.test.js`. No schema, migration, spec, or ADR changes.
+- Tests: lint pass; unit pass (31 files / 201 tests); integration pass (7 task-draft tests against Postgres); production build pass with `/api/v1/tasks` and `/api/v1/tasks/[id]` dynamic.
+- Blockers: none. Status is always `draft` on create and cannot be set through the API; publish/transition rules are deferred to M4.4, and AI usage persistence to M4.5.
+- Next step: M4.4 — task state machine service and publish flow requiring explicit customer approval.
 
 ### 2026-12-01 — M4.2 — `POST /tasks/interpret`
 
