@@ -17,6 +17,8 @@ export const AUDIT_ACTIONS = Object.freeze({
   PROVIDER_APPLICATION_APPROVE: "admin.provider_application.approve",
   PROVIDER_APPLICATION_REJECT: "admin.provider_application.reject",
   DELETION_REQUEST_CREATED: "account.deletion_request.created",
+  TASK_PUBLISH: "task.publish",
+  TASK_CANCEL: "task.cancel",
 });
 
 export async function recordAuditEvent(input, options = {}) {

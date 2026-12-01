@@ -92,7 +92,7 @@ async function assertReferences(database, { categoryId, primarySkillId }) {
   }
 }
 
-async function findOwnTask(database, userId, taskId) {
+export async function findOwnTask(database, userId, taskId) {
   const [task] = await database
     .select()
     .from(tasks)

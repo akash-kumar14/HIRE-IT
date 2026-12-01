@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-01
-**Current focus:** M4.4 — Task state machine and publish flow with mandatory customer approval
-**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.3 done).
+**Current focus:** M4.5 — AI usage records, per-user limits, rate limiting
+**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.4 done).
 
 ## Milestones
 
@@ -13,7 +13,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M1 | Foundation | Done | M1.1–M1.11 done; CI and test harness in place |
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7 and M3.8a–M3.8c done |
-| M4 | AI-assisted task creation | In progress | M4.1–M4.3 done; M4.4–M4.7 remain |
+| M4 | AI-assisted task creation | In progress | M4.1–M4.4 done; M4.5–M4.7 remain |
 | M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
@@ -74,7 +74,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M4.1 Gemini adapter (timeout, mock, structured parsing)
 - [x] M4.2 `POST /tasks/interpret` with schema validation
 - [x] M4.3 Task draft create/update/read preserving original text
-- [ ] M4.4 State machine and publish with customer approval
+- [x] M4.4 State machine and publish with customer approval
 - [ ] M4.5 AI usage records, limits, rate limiting
 - [ ] M4.6 Correction retry then manual fallback
 - [ ] M4.7 M4 tests
@@ -346,10 +346,23 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-01 | `npm test` (M4.3) | Pass | 31 unit test files, 201 tests; draft validation, status filter, and DTO mapping covered |
 | 2026-12-01 | `npx vitest run --config vitest.integration.config.js tests/integration/task-drafts.test.js` (M4.3) | Pass | 7 tests: create/read/list/update, ownership 404, non-draft 409, invalid reference 422, unauthenticated 401 |
 | 2026-12-01 | `npm run build` (M4.3) | Pass | `/api/v1/tasks` and `/api/v1/tasks/[id]` compile as dynamic routes |
+| 2026-12-01 | `npm run lint` (M4.4) | Pass | 0 errors, 0 warnings |
+| 2026-12-01 | `npm test` (M4.4) | Pass | 32 unit test files, 209 tests; canonical transitions, explicit approval validation, and cancel reason validation covered |
+| 2026-12-01 | `npx vitest run --config vitest.integration.config.js tests/integration/task-transitions.test.js` (M4.4) | Pass | 6 tests: approval-gated publish, repeat publish, ownership, authentication, audited cancel, terminal-state rejection |
+| 2026-12-01 | `npm run build` (M4.4) | Pass | `/api/v1/tasks/[id]/publish` and `/api/v1/tasks/[id]/cancel` compile as dynamic routes |
+| 2026-12-01 | `npm run test:integration` (M4.4) | Pass | 85 tests passed across 21 files in 534.45s; local admin profiles parked and restored field-for-field |
+| 2026-12-01 | `npm run test:e2e -- --list` (M4.4) | Pass | 1 Playwright health smoke test discovered; browsers not installed locally |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-01 — M4.4 — Task state machine and publish flow
+
+- Changed: created `feat/m4.4-task-state-machine` from `origin/main` after M4.3 was merged via PR #40 (`ed3be57`). Added `src/modules/tasks/task-state-machine.js` with the ADR-112 transition map, `INVALID_STATE_TRANSITION` (409), and `CUSTOMER_APPROVAL_REQUIRED` (409); `src/modules/tasks/task-transitions.validation.js` with explicit `approved: true` publish validation and optional cancel reason; `src/modules/tasks/task-transitions.service.js` with owner-scoped, transactional transitions, optimistic status checks, timestamps, and audit metadata; and `POST /api/v1/tasks/{id}/publish` plus `POST /api/v1/tasks/{id}/cancel`. Added `TASK_PUBLISH` and `TASK_CANCEL` audit actions and exported `findOwnTask` for reuse. Publication cannot occur from any state other than `draft` or without explicit customer approval; clients cannot set `status` directly. Added `tests/unit/task-state-machine.test.js` and `tests/integration/task-transitions.test.js`. No schema, migration, spec, or ADR changes.
+- Tests: lint pass; unit pass (32 files / 209 tests); focused integration pass (6 task-transition tests); full integration pass (85 tests across 21 files in 534.45s with local admin profiles parked and restored field-for-field); production build pass with both new task routes dynamic; Playwright discovery pass.
+- Blockers: none. AI usage persistence and limits remain deferred to M4.5; constrained retry and manual fallback remain deferred to M4.6.
+- Next step: M4.5 — AI usage records, per-user limits, and rate limiting.
 
 ### 2026-12-01 — M4.3 — Task drafts
 
