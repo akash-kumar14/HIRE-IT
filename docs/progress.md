@@ -78,7 +78,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M4.4 State machine and publish with customer approval
 - [x] M4.5 AI usage records, limits, rate limiting
 - [x] M4.6 Correction retry then manual fallback
-- [ ] M4.7 M4 tests
+- [x] M4.7 M4 tests
 
 ### M5 — Matching and offers
 - [ ] M5.1 Resolve ADR-113 and implement geo helper
