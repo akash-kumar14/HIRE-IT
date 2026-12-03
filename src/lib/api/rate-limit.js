@@ -62,9 +62,14 @@ export async function consumeRateLimit({
   subject,
   max,
   windowMs,
+  increment = 1,
   database = getDb(),
   now = new Date(),
 }) {
+  if (!Number.isInteger(increment) || increment < 1) {
+    throw new Error("Rate limit increment must be a positive integer");
+  }
+
   const windowStart = getWindowStart(now, windowMs);
   const [row] = await database
     .insert(rateLimitCounters)
@@ -72,7 +77,7 @@ export async function consumeRateLimit({
       scope: normalizeSubject(scope),
       subject: normalizeSubject(subject),
       windowStart,
-      count: 1,
+      count: increment,
       createdAt: now,
       updatedAt: now,
     })
@@ -82,7 +87,10 @@ export async function consumeRateLimit({
         rateLimitCounters.subject,
         rateLimitCounters.windowStart,
       ],
-      set: { count: sql`${rateLimitCounters.count} + 1`, updatedAt: now },
+      set: {
+        count: sql`${rateLimitCounters.count} + ${increment}`,
+        updatedAt: now,
+      },
     })
     .returning({ count: rateLimitCounters.count });
 

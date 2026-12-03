@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-03
-**Current focus:** M4.5 — AI usage records, per-user limits, rate limiting
-**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.4 done).
+**Current focus:** M4.7 — M4 tests
+**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.6 done).
 
 ## Milestones
 
@@ -13,7 +13,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M1 | Foundation | Done | M1.1–M1.11 done; CI and test harness in place |
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
-| M4 | AI-assisted task creation | In progress | M4.1–M4.4 done; M4.5–M4.7 remain |
+| M4 | AI-assisted task creation | In progress | M4.1–M4.6 done; M4.7 remains |
 | M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
@@ -76,8 +76,8 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M4.2 `POST /tasks/interpret` with schema validation
 - [x] M4.3 Task draft create/update/read preserving original text
 - [x] M4.4 State machine and publish with customer approval
-- [ ] M4.5 AI usage records, limits, rate limiting
-- [ ] M4.6 Correction retry then manual fallback
+- [x] M4.5 AI usage records, limits, rate limiting
+- [x] M4.6 Correction retry then manual fallback
 - [ ] M4.7 M4 tests
 
 ### M5 — Matching and offers
@@ -353,6 +353,18 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-01 | `npm run build` (M4.4) | Pass | `/api/v1/tasks/[id]/publish` and `/api/v1/tasks/[id]/cancel` compile as dynamic routes |
 | 2026-12-01 | `npm run test:integration` (M4.4) | Pass | 85 tests passed across 21 files in 534.45s; local admin profiles parked and restored field-for-field |
 | 2026-12-01 | `npm run test:e2e -- --list` (M4.4) | Pass | 1 Playwright health smoke test discovered; browsers not installed locally |
+| 2026-12-01 | `npm run lint` (M4.5) | Pass | 0 errors, 0 warnings |
+| 2026-12-01 | `npm test` (M4.5) | Pass | 33 unit test files, 218 tests; token reservation, per-user scope checks, outcome classification, ledger rows, and blocked-call behavior covered |
+| 2026-12-01 | `npx vitest run --config vitest.integration.config.js tests/integration/ai-usage.test.js` (M4.5) | Pass | 3 tests: success ledger with counters, invalid-body bypass, injected low-limit rejection with rate-limited ledger row |
+| 2026-12-01 | `npm run test:integration` (M4.5) | Pass | 88 tests passed across 22 files in 551.99s; local admin profiles parked and restored field-for-field |
+| 2026-12-01 | `npm run build` (M4.5) | Pass | `/api/v1/tasks/interpret` remains a dynamic route; production build succeeds |
+| 2026-12-01 | `npm run test:e2e -- --list` (M4.5) | Pass | 1 Playwright health smoke test discovered; browsers not installed locally |
+| 2026-12-03 | `npm run lint` (M4.6) | Pass | 0 errors, 0 warnings |
+| 2026-12-03 | `npm test` (M4.6) | Pass | 33 unit test files, 223 tests; correction retry, correction prompt, aggregated usage, non-correctable errors, and fallback ledger covered |
+| 2026-12-03 | `npx vitest run --config vitest.integration.config.js tests/integration/ai-usage.test.js tests/integration/task-interpretation.test.js` (M4.6) | Pass | 8 tests: route interpret paths plus correction-success and manual-fallback ledger rows |
+| 2026-12-03 | `npm run test:integration` (M4.6) | Pass | 89 tests passed, 1 skipped across 22 files in 758.29s; local admin profile, MFA credential, and 5 audit links parked and restored field-for-field |
+| 2026-12-03 | `npm run build` (M4.6) | Pass | `/api/v1/tasks/interpret` remains a dynamic route; production build succeeds |
+| 2026-12-03 | `npm run test:e2e -- --list` (M4.6) | Pass | 1 Playwright health smoke test discovered; browsers not installed locally |
 | 2026-12-03 | `npm run lint` (M3.9) | Pass | 0 errors, 0 warnings |
 | 2026-12-03 | `npm test` (M3.9) | Pass | 33 unit test files, 215 tests; approve/reject payload builders and admin pending-limit covered |
 | 2026-12-03 | `npx vitest run --config vitest.integration.config.js tests/integration/application-review.test.js` (M3.9) | Pass | 3 tests: list/detail, approve, reject via existing audited endpoints |
@@ -362,10 +374,27 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-03 | `npm test` (M3.9 fix) | Pass | 33 files / 215 tests |
 | 2026-12-03 | `npx vitest run --config vitest.integration.config.js tests/integration/application-review.test.js` (M3.9 fix) | Pass | 3 tests; test now passes `params` as a Promise to mirror Next 16 dynamic-route behavior |
 | 2026-12-03 | `npm run build` (M3.9 fix) | Pass | Admin review and file-download routes compile |
+| 2026-12-03 | `npm run lint` (M3.9 merge) | Pass | 0 errors, 0 warnings after merging `origin/main` (M4.5/M4.6) |
+| 2026-12-03 | `npm test` (M3.9 merge) | Pass | 34 unit test files, 229 tests (M4.5/M4.6 + M3.9 combined) |
+| 2026-12-03 | `npx vitest run --config vitest.integration.config.js tests/integration/application-review.test.js` (M3.9 merge) | Pass | 3 tests |
+| 2026-12-03 | `npm run build` (M3.9 merge) | Pass | `/admin/applications/[id]` and interpret routes compile |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-03 — M3.9 — Merge origin/main (M4.5/M4.6)
+
+- Changed: merged `origin/main` (which now includes M4.5 `4b8a535` and M4.6 `1a4e8be`, PRs #42/#43) into `feat/m3.9-admin-review-ui` to clear the divergence created by branching at M4.4. Only `docs/progress.md` conflicted; resolved by keeping both timelines: mainline focus is now M4.7 with M4.1–M4.6 done, the M3 note records M3.9, and the test-status/work-log history retains both M4.5/M4.6 and M3.9 entries. No source conflicts.
+- Tests: lint pass; unit pass (34 files / 229 tests, combining M4.5/M4.6 and M3.9 coverage); focused application-review integration pass (3 tests); production build pass.
+- Blockers: none. Mainline M4.7 remains the next focus after this branch merges; M3.9 is additive and does not alter M4 behavior.
+
+### 2026-12-03 — M4.6 — One constrained correction retry, then manual fallback
+
+- Changed: created `feat/m4.6-correction-retry` from `feat/m4.5-ai-usage-limits` because M4.5 was pushed but not yet merged into `origin/main`; this branch carries the M4.5 commit and will need a rebase if M4.5 lands first. Added `buildTaskInterpretationCorrectionPrompt` in `src/modules/tasks/task-interpretation.js`. Added `interpretTaskWithCorrection` in `src/modules/tasks/task-interpretation.service.js`: after a single `AiInvalidResponseError` it re-prompts once with the validation reason, aggregates usage, and returns `{ fallback: "manual", interpretation: null }` when the correction is also invalid; timeout/unavailable errors still throw without retrying. `interpretTaskWithUsage` now re-checks the token budget before the correction attempt via a new `enforceAiTokenBudget` helper in `src/modules/tasks/ai-usage.service.js`, records one ledger row per operation with outcome `success` or `fallback` plus `attempts`/`correctionAttempted` metadata, and aggregates attempt token usage. `POST /tasks/interpret` returns `{ fallback, reason }` when manual fallback is offered and the interpretation otherwise. Ledger metadata still excludes the customer description. No schema, migration, spec, or ADR changes.
+- Tests: lint pass; unit pass (33 files / 223 tests); focused integration pass (8 tests); full integration pass (89 passed, 1 skipped across 22 files in 758.29s with the local admin profile, MFA credential, and 5 audit links parked and restored field-for-field); production build pass; Playwright discovery pass.
+- Blockers: none. The first full integration run failed only in `admin.test.js` because a local super admin already exists; its profile, MFA credential, and 5 audit links were snapshotted, parked, restored, and verified. Correction retries apply only to invalid AI output; provider timeout/unavailable remains a thrown error. Consolidated M4 coverage remains deferred to M4.7.
+- Next step: M4.7 — M4 tests (Hindi/English input, invalid AI output, no publish without approval).
 
 ### 2026-12-03 — M3.9 — Fix async route params (approve/reject "valid UUID" error)
 
@@ -379,6 +408,13 @@ Newest entries at the top. Do not delete history; append corrections instead.
 - Tests: lint pass; unit pass (33 files / 215 tests); focused application-review integration pass (3 tests); production build pass with `/admin/applications/[id]` dynamic; Playwright discovery pass.
 - Blockers: none. Viewing uploaded verification documents remains unavailable because no admin download endpoint exists; the detail page shows only whether a document was uploaded. This closes the M3.8 review-queue placeholder so M3 is now end-to-end usable from the admin dashboard.
 - Next step: keep the mainline sequence on M4.5/M4.6 work already on their own branches.
+
+### 2026-12-01 — M4.5 — AI usage records, per-user limits, rate limiting
+
+- Changed: created `feat/m4.5-ai-usage-limits` from `origin/main` after M4.4 was merged via PR #41 (`b10d269`). Added `src/modules/tasks/ai-usage.service.js` with `AI_OPERATION`, fixed-window request/token budgets (20 requests per 15 minutes and 100,000 reserved tokens per day), conservative prompt-plus-output token reservation, outcome classification, and `ai_usage_records` persistence. Extended `consumeRateLimit` with an optional positive integer `increment` so token budgets can consume more than one unit atomically. Added `interpretTaskWithUsage` in `src/modules/tasks/task-interpretation.service.js` so the interpret route checks limits before calling the adapter, records success/error/validation/rate-limited outcomes, and keeps descriptions out of ledger metadata. `POST /tasks/interpret` now calls that wrapper with the authenticated user and request ID. Added `tests/unit/ai-usage.test.js`, wrapper coverage in `tests/unit/task-interpretation.test.js`, and `tests/integration/ai-usage.test.js`. No schema, migration, spec, or ADR changes.
+- Tests: lint pass; unit pass (33 files / 218 tests); focused integration pass (3 tests); full integration pass (88 tests across 22 files in 551.99s with local admin profiles parked and restored field-for-field); production build pass; Playwright discovery pass.
+- Blockers: none. The initial focused 429 test was rewritten to inject a two-request budget through the service because 21 live Neon round trips exceeded the 20s test timeout. Constrained retry and manual fallback remain deferred to M4.6; consolidated M4 coverage remains deferred to M4.7.
+- Next step: M4.6 — one constrained correction retry, then manual fallback.
 
 ### 2026-12-01 — M4.4 — Task state machine and publish flow
 
