@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-01
-**Current focus:** M4.5 — AI usage records, per-user limits, rate limiting
-**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.4 done).
+**Current focus:** M4.6 — One constrained correction retry, then manual fallback
+**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.5 done).
 
 ## Milestones
 
@@ -13,7 +13,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M1 | Foundation | Done | M1.1–M1.11 done; CI and test harness in place |
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7 and M3.8a–M3.8c done |
-| M4 | AI-assisted task creation | In progress | M4.1–M4.4 done; M4.5–M4.7 remain |
+| M4 | AI-assisted task creation | In progress | M4.1–M4.5 done; M4.6–M4.7 remain |
 | M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
@@ -75,7 +75,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M4.2 `POST /tasks/interpret` with schema validation
 - [x] M4.3 Task draft create/update/read preserving original text
 - [x] M4.4 State machine and publish with customer approval
-- [ ] M4.5 AI usage records, limits, rate limiting
+- [x] M4.5 AI usage records, limits, rate limiting
 - [ ] M4.6 Correction retry then manual fallback
 - [ ] M4.7 M4 tests
 
@@ -352,10 +352,23 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-01 | `npm run build` (M4.4) | Pass | `/api/v1/tasks/[id]/publish` and `/api/v1/tasks/[id]/cancel` compile as dynamic routes |
 | 2026-12-01 | `npm run test:integration` (M4.4) | Pass | 85 tests passed across 21 files in 534.45s; local admin profiles parked and restored field-for-field |
 | 2026-12-01 | `npm run test:e2e -- --list` (M4.4) | Pass | 1 Playwright health smoke test discovered; browsers not installed locally |
+| 2026-12-01 | `npm run lint` (M4.5) | Pass | 0 errors, 0 warnings |
+| 2026-12-01 | `npm test` (M4.5) | Pass | 33 unit test files, 218 tests; token reservation, per-user scope checks, outcome classification, ledger rows, and blocked-call behavior covered |
+| 2026-12-01 | `npx vitest run --config vitest.integration.config.js tests/integration/ai-usage.test.js` (M4.5) | Pass | 3 tests: success ledger with counters, invalid-body bypass, injected low-limit rejection with rate-limited ledger row |
+| 2026-12-01 | `npm run test:integration` (M4.5) | Pass | 88 tests passed across 22 files in 551.99s; local admin profiles parked and restored field-for-field |
+| 2026-12-01 | `npm run build` (M4.5) | Pass | `/api/v1/tasks/interpret` remains a dynamic route; production build succeeds |
+| 2026-12-01 | `npm run test:e2e -- --list` (M4.5) | Pass | 1 Playwright health smoke test discovered; browsers not installed locally |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-01 — M4.5 — AI usage records, per-user limits, rate limiting
+
+- Changed: created `feat/m4.5-ai-usage-limits` from `origin/main` after M4.4 was merged via PR #41 (`b10d269`). Added `src/modules/tasks/ai-usage.service.js` with `AI_OPERATION`, fixed-window request/token budgets (20 requests per 15 minutes and 100,000 reserved tokens per day), conservative prompt-plus-output token reservation, outcome classification, and `ai_usage_records` persistence. Extended `consumeRateLimit` with an optional positive integer `increment` so token budgets can consume more than one unit atomically. Added `interpretTaskWithUsage` in `src/modules/tasks/task-interpretation.service.js` so the interpret route checks limits before calling the adapter, records success/error/validation/rate-limited outcomes, and keeps descriptions out of ledger metadata. `POST /tasks/interpret` now calls that wrapper with the authenticated user and request ID. Added `tests/unit/ai-usage.test.js`, wrapper coverage in `tests/unit/task-interpretation.test.js`, and `tests/integration/ai-usage.test.js`. No schema, migration, spec, or ADR changes.
+- Tests: lint pass; unit pass (33 files / 218 tests); focused integration pass (3 tests); full integration pass (88 tests across 22 files in 551.99s with local admin profiles parked and restored field-for-field); production build pass; Playwright discovery pass.
+- Blockers: none. The initial focused 429 test was rewritten to inject a two-request budget through the service because 21 live Neon round trips exceeded the 20s test timeout. Constrained retry and manual fallback remain deferred to M4.6; consolidated M4 coverage remains deferred to M4.7.
+- Next step: M4.6 — one constrained correction retry, then manual fallback.
 
 ### 2026-12-01 — M4.4 — Task state machine and publish flow
 

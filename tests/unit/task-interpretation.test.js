@@ -9,7 +9,10 @@ import {
   buildTaskInterpretationPrompt,
   normalizeInterpretation,
 } from "@/modules/tasks/task-interpretation.js";
-import { interpretTask } from "@/modules/tasks/task-interpretation.service.js";
+import {
+  interpretTask,
+  interpretTaskWithUsage,
+} from "@/modules/tasks/task-interpretation.service.js";
 import {
   ValidationError,
   validateInterpretRequest,
@@ -184,5 +187,132 @@ describe("interpretTask", () => {
 
     expect(result.interpretation.currency).toBe("INR");
     expect(result.interpretation.mode).toBe("on_site");
+  });
+});
+
+describe("interpretTaskWithUsage", () => {
+  const LIMITS = {
+    requests: { max: 2, windowMs: 60_000 },
+    tokens: { max: 100, windowMs: 60_000 },
+    estimatedOutputTokens: 5,
+  };
+
+  function fakeUsageDatabase() {
+    const rows = [];
+
+    return {
+      rows,
+      insert() {
+        return {
+          values(value) {
+            return {
+              async returning() {
+                rows.push(value);
+                return [value];
+              },
+            };
+          },
+        };
+      },
+    };
+  }
+
+  async function allowAll() {
+    return { allowed: true, remaining: 10, retryAfterSeconds: 60 };
+  }
+
+  it("records a success ledger row with only non-sensitive metadata", async () => {
+    const adapter = fakeAdapter(VALID_INTERPRETATION);
+    const database = fakeUsageDatabase();
+
+    const result = await interpretTaskWithUsage(
+      { id: "user-1" },
+      { description: "leaking tap" },
+      {
+        aiAdapter: adapter,
+        database,
+        rateLimiter: allowAll,
+        limits: LIMITS,
+        requestId: "req-1",
+        now: new Date("2026-12-01T10:00:00.000Z"),
+      },
+    );
+
+    expect(result.interpretation.title).toBe(VALID_INTERPRETATION.title);
+    expect(database.rows).toHaveLength(1);
+    expect(database.rows[0]).toMatchObject({
+      userId: "user-1",
+      operation: "task_interpret",
+      model: "test-model",
+      promptTokens: 10,
+      completionTokens: 20,
+      totalTokens: 30,
+      outcome: "success",
+    });
+    expect(database.rows[0].metadata).toMatchObject({
+      requestId: "req-1",
+      operation: "task_interpret",
+    });
+    expect(database.rows[0].metadata.estimatedTokens).toBeGreaterThan(0);
+    expect(JSON.stringify(database.rows[0])).not.toContain("leaking tap");
+  });
+
+  it("records a rate-limited outcome without calling the AI adapter", async () => {
+    const adapter = fakeAdapter(VALID_INTERPRETATION);
+    const database = fakeUsageDatabase();
+
+    await expect(
+      interpretTaskWithUsage(
+        { id: "user-1" },
+        { description: "leaking tap" },
+        {
+          aiAdapter: adapter,
+          database,
+          rateLimiter: async () => ({
+            allowed: false,
+            remaining: 0,
+            retryAfterSeconds: 15,
+          }),
+          limits: LIMITS,
+        },
+      ),
+    ).rejects.toMatchObject({ code: "RATE_LIMIT_EXCEEDED" });
+
+    expect(adapter.calls).toHaveLength(0);
+    expect(database.rows).toHaveLength(1);
+    expect(database.rows[0]).toMatchObject({
+      userId: "user-1",
+      outcome: "rate_limited",
+      totalTokens: 0,
+    });
+    expect(database.rows[0].metadata.limitType).toBe("requests");
+  });
+
+  it("records invalid AI output as a validation failure", async () => {
+    const adapter = getAiAdapter({
+      env: { AI_DRIVER: "mock", NODE_ENV: "test" },
+      mockResult: { title: "Missing fields" },
+    });
+    const database = fakeUsageDatabase();
+
+    await expect(
+      interpretTaskWithUsage(
+        { id: "user-1" },
+        { description: "leaking tap" },
+        {
+          aiAdapter: adapter,
+          database,
+          rateLimiter: allowAll,
+          limits: LIMITS,
+        },
+      ),
+    ).rejects.toBeInstanceOf(AiInvalidResponseError);
+
+    expect(database.rows).toHaveLength(1);
+    expect(database.rows[0]).toMatchObject({
+      outcome: "validation_failed",
+      model: "mock",
+      totalTokens: 0,
+    });
   });
 });
