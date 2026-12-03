@@ -140,7 +140,7 @@ function detailRequest(token, id) {
 }
 
 function contextFor(id) {
-  return { params: { id } };
+  return { params: Promise.resolve({ id }) };
 }
 
 describe.skipIf(!databaseUrl)("admin application review endpoints", () => {

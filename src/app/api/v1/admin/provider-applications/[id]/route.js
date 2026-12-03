@@ -6,10 +6,11 @@ import {
   validateUuidParam,
 } from "@/modules/providers/application-review.validation.js";
 
-export async function GET(request, context) {
+export async function GET(request, { params }) {
   return handleRequest(request, async ({ requestId }) => {
     await requireMfaAdminProfile(request);
-    const applicationId = validateUuidParam(context.params.id);
+    const { id } = await params;
+    const applicationId = validateUuidParam(id);
     const application = await getApplication(applicationId);
 
     return successResponse(application, { requestId });

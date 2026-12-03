@@ -35,15 +35,31 @@ export default async function AdminOverviewPage() {
           ) : (
             <ul className="mt-4 grid gap-3 text-sm">
               {pendingApplications.map((application) => (
-                <li key={application.id} className="border-b border-border pb-2 last:border-b-0">
-                  <span className="font-medium">
-                    {application.displayName ?? application.applicant.fullName}
-                  </span>
-                  <span className="block text-ink-muted">{application.applicant.email}</span>
+                <li key={application.id}>
+                  <Link
+                    href={`/admin/applications/${application.id}`}
+                    className="flex items-center justify-between gap-3 border-b border-border pb-2 last:border-b-0"
+                  >
+                    <span>
+                      <span className="font-medium">
+                        {application.displayName ?? application.applicant.fullName}
+                      </span>
+                      <span className="block text-ink-muted">
+                        {application.applicant.email}
+                      </span>
+                    </span>
+                    <span className="font-medium text-brand">Review →</span>
+                  </Link>
                 </li>
               ))}
             </ul>
           )}
+          {pendingCount > pendingApplications.length ? (
+            <p className="mt-3 text-xs text-ink-muted">
+              Showing {pendingApplications.length} of {pendingCount} pending
+              applications.
+            </p>
+          ) : null}
         </section>
 
         <section className="rounded-lg border border-border bg-surface p-6 shadow-sm">
