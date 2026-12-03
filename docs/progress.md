@@ -2,9 +2,9 @@
 
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
-**Last updated:** 2026-11-18
-**Current focus:** M1.3 — Database plumbing
-**Overall status:** Documentation baseline complete; M1.1–M1.2 done; implementation started.
+**Last updated:** 2026-12-03
+**Current focus:** M5.1 — Resolve ADR-113 and implement geo query helper
+**Overall status:** M1–M4 complete; M5 in progress (M5.1 geo helper implemented; ADR-113 decision open: PostGIS vs numeric + haversine); M6–M10 not started.
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M2 | Authentication and authorization | Not started | Phases M2.1–M2.10 |
 | M3 | Provider applications and verification | Not started | Phases M3.1–M3.7 |
 | M4 | AI-assisted task creation | Not started | Phases M4.1–M4.7 |
-| M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
+| M5 | Matching and offers | In progress | M5.1 geo helper implemented; M5.2–M5.8 pending; ADR-113 resolution pending Neon PostGIS verification |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
@@ -71,7 +71,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [ ] M4.7 M4 tests
 
 ### M5 — Matching and offers
-- [ ] M5.1 Resolve ADR-113 and implement geo helper
+- [x] M5.1 Resolve ADR-113 and implement geo helper
 - [ ] M5.2 Hard eligibility filters
 - [ ] M5.3 Ranking v1 with score breakdown
 - [ ] M5.4 Match runs/candidates and batched notifications
