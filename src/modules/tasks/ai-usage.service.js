@@ -44,29 +44,26 @@ function tokenCount(value) {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
-export async function enforceAiUsageLimits({
-  userId,
-  systemPrompt = "",
-  prompt = "",
-  database,
-  rateLimiter = consumeRateLimit,
-  now = new Date(),
-  limits = AI_USAGE_LIMITS,
-}) {
-  const db = database ?? getDb();
-  const requestLimit = await rateLimiter({
+async function consumeRequestBudget({ userId, database, rateLimiter, now, limits }) {
+  return rateLimiter({
     scope: `ai:${AI_OPERATION}:requests`,
     subject: userId,
     max: limits.requests.max,
     windowMs: limits.requests.windowMs,
-    database: db,
+    database,
     now,
   });
+}
 
-  if (!requestLimit.allowed) {
-    throw new AiUsageLimitError("requests", requestLimit.retryAfterSeconds);
-  }
-
+async function consumeTokenBudget({
+  userId,
+  systemPrompt,
+  prompt,
+  database,
+  rateLimiter,
+  now,
+  limits,
+}) {
   const estimatedTokens = estimateTokenReservation({
     systemPrompt,
     prompt,
@@ -78,8 +75,43 @@ export async function enforceAiUsageLimits({
     max: limits.tokens.max,
     windowMs: limits.tokens.windowMs,
     increment: estimatedTokens,
-    database: db,
+    database,
     now,
+  });
+
+  return { estimatedTokens, tokenLimit };
+}
+
+export async function enforceAiUsageLimits({
+  userId,
+  systemPrompt = "",
+  prompt = "",
+  database,
+  rateLimiter = consumeRateLimit,
+  now = new Date(),
+  limits = AI_USAGE_LIMITS,
+}) {
+  const db = database ?? getDb();
+  const requestLimit = await consumeRequestBudget({
+    userId,
+    database: db,
+    rateLimiter,
+    now,
+    limits,
+  });
+
+  if (!requestLimit.allowed) {
+    throw new AiUsageLimitError("requests", requestLimit.retryAfterSeconds);
+  }
+
+  const { estimatedTokens, tokenLimit } = await consumeTokenBudget({
+    userId,
+    systemPrompt,
+    prompt,
+    database: db,
+    rateLimiter,
+    now,
+    limits,
   });
 
   if (!tokenLimit.allowed) {
@@ -87,6 +119,33 @@ export async function enforceAiUsageLimits({
   }
 
   return { estimatedTokens, requestLimit, tokenLimit };
+}
+
+export async function enforceAiTokenBudget({
+  userId,
+  systemPrompt = "",
+  prompt = "",
+  database,
+  rateLimiter = consumeRateLimit,
+  now = new Date(),
+  limits = AI_USAGE_LIMITS,
+}) {
+  const db = database ?? getDb();
+  const { estimatedTokens, tokenLimit } = await consumeTokenBudget({
+    userId,
+    systemPrompt,
+    prompt,
+    database: db,
+    rateLimiter,
+    now,
+    limits,
+  });
+
+  if (!tokenLimit.allowed) {
+    throw new AiUsageLimitError("tokens", tokenLimit.retryAfterSeconds);
+  }
+
+  return { estimatedTokens, tokenLimit };
 }
 
 export async function recordAiUsage({

@@ -11,10 +11,17 @@ export async function POST(request) {
   return handleRequest(request, async ({ requestId }) => {
     const { user } = await requireVerifiedCustomer(request);
     const input = validateInterpretRequest(await readJsonBody(request));
-    const { interpretation } = await interpretTaskWithUsage(user, input, {
+    const result = await interpretTaskWithUsage(user, input, {
       requestId,
     });
 
-    return successResponse(interpretation, { requestId });
+    if (result.fallback) {
+      return successResponse(
+        { fallback: result.fallback, reason: result.reason },
+        { requestId },
+      );
+    }
+
+    return successResponse(result.interpretation, { requestId });
   });
 }

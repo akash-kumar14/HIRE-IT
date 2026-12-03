@@ -5,7 +5,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { POST as register } from "@/app/api/v1/auth/register/route.js";
 import { POST as interpret } from "@/app/api/v1/tasks/interpret/route.js";
-import { getAiAdapter } from "@/infrastructure/ai/index.js";
+import { getAiAdapter, AiInvalidResponseError } from "@/infrastructure/ai/index.js";
 import { getDb } from "@/lib/db/client.js";
 import { aiUsageRecords } from "@/lib/db/schema/jobs.js";
 import { rateLimitCounters } from "@/lib/db/schema/rate-limits.js";
@@ -65,6 +65,47 @@ function interpretFor(user, description) {
       token: user.token,
     }),
   );
+}
+
+const VALID_INTERPRETATION = {
+  title: "Fix leaking kitchen sink",
+  summary: "Customer reports a leaking kitchen sink that needs repair.",
+  category: "plumbing",
+  primarySkill: "sink repair",
+  skills: ["plumbing", "sink repair"],
+  mode: "on_site",
+  currency: "INR",
+  budget: null,
+  location: null,
+  schedule: null,
+  requirements: [],
+  confidence: 0.8,
+};
+
+function sequenceAdapter(steps) {
+  const calls = [];
+
+  return {
+    provider: "test",
+    model: "correction-test-model",
+    calls,
+    async generateStructured() {
+      calls.push(Date.now());
+      const step = steps[Math.min(calls.length - 1, steps.length - 1)];
+
+      if (step instanceof Error) {
+        throw step;
+      }
+
+      return {
+        data: step,
+        provider: "test",
+        model: "correction-test-model",
+        usage: { inputTokens: 5, outputTokens: 7, totalTokens: 12 },
+        rawText: JSON.stringify(step),
+      };
+    },
+  };
 }
 
 describe.skipIf(!databaseUrl)("AI usage records and limits", () => {
@@ -182,5 +223,76 @@ describe.skipIf(!databaseUrl)("AI usage records and limits", () => {
       );
 
     expect(requestCounter[0]?.count).toBe(3);
+  });
+
+  it("records a successful correction retry in the ledger", async () => {
+    const user = await registerVerifiedUser("correction-success");
+    const adapter = sequenceAdapter([
+      new AiInvalidResponseError("AI response was not valid JSON."),
+      VALID_INTERPRETATION,
+    ]);
+
+    const result = await interpretTaskWithUsage(
+      user,
+      { description: "leaking tap" },
+      { aiAdapter: adapter },
+    );
+
+    expect(result.fallback).toBeNull();
+    expect(result.correctionAttempted).toBe(true);
+    expect(adapter.calls).toHaveLength(2);
+
+    const rows = await getDb()
+      .select()
+      .from(aiUsageRecords)
+      .where(eq(aiUsageRecords.userId, user.id));
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      operation: "task_interpret",
+      model: "correction-test-model",
+      outcome: "success",
+      totalTokens: 12,
+    });
+    expect(rows[0].metadata).toMatchObject({
+      attempts: 2,
+      correctionAttempted: true,
+    });
+  });
+
+  it("records a manual fallback when the correction is also invalid", async () => {
+    const user = await registerVerifiedUser("correction-fallback");
+    const adapter = sequenceAdapter([
+      new AiInvalidResponseError("AI response was not valid JSON."),
+      new AiInvalidResponseError("AI response was not valid JSON."),
+    ]);
+
+    const result = await interpretTaskWithUsage(
+      user,
+      { description: "leaking tap" },
+      { aiAdapter: adapter },
+    );
+
+    expect(result.interpretation).toBeNull();
+    expect(result.fallback).toBe("manual");
+    expect(result.correctionAttempted).toBe(true);
+    expect(adapter.calls).toHaveLength(2);
+
+    const rows = await getDb()
+      .select()
+      .from(aiUsageRecords)
+      .where(eq(aiUsageRecords.userId, user.id));
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      operation: "task_interpret",
+      model: "correction-test-model",
+      outcome: "fallback",
+      totalTokens: 0,
+    });
+    expect(rows[0].metadata).toMatchObject({
+      attempts: 2,
+      correctionAttempted: true,
+    });
   });
 });
