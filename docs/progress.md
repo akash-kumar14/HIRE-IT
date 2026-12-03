@@ -2,9 +2,9 @@
 
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
-**Last updated:** 2026-12-01
-**Current focus:** M4.6 — One constrained correction retry, then manual fallback
-**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.5 done).
+**Last updated:** 2026-12-03
+**Current focus:** M4.7 — M4 tests
+**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.6 done).
 
 ## Milestones
 
@@ -13,7 +13,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M1 | Foundation | Done | M1.1–M1.11 done; CI and test harness in place |
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7 and M3.8a–M3.8c done |
-| M4 | AI-assisted task creation | In progress | M4.1–M4.5 done; M4.6–M4.7 remain |
+| M4 | AI-assisted task creation | In progress | M4.1–M4.6 done; M4.7 remains |
 | M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
@@ -76,7 +76,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M4.3 Task draft create/update/read preserving original text
 - [x] M4.4 State machine and publish with customer approval
 - [x] M4.5 AI usage records, limits, rate limiting
-- [ ] M4.6 Correction retry then manual fallback
+- [x] M4.6 Correction retry then manual fallback
 - [ ] M4.7 M4 tests
 
 ### M5 — Matching and offers
@@ -358,10 +358,23 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-01 | `npm run test:integration` (M4.5) | Pass | 88 tests passed across 22 files in 551.99s; local admin profiles parked and restored field-for-field |
 | 2026-12-01 | `npm run build` (M4.5) | Pass | `/api/v1/tasks/interpret` remains a dynamic route; production build succeeds |
 | 2026-12-01 | `npm run test:e2e -- --list` (M4.5) | Pass | 1 Playwright health smoke test discovered; browsers not installed locally |
+| 2026-12-03 | `npm run lint` (M4.6) | Pass | 0 errors, 0 warnings |
+| 2026-12-03 | `npm test` (M4.6) | Pass | 33 unit test files, 223 tests; correction retry, correction prompt, aggregated usage, non-correctable errors, and fallback ledger covered |
+| 2026-12-03 | `npx vitest run --config vitest.integration.config.js tests/integration/ai-usage.test.js tests/integration/task-interpretation.test.js` (M4.6) | Pass | 8 tests: route interpret paths plus correction-success and manual-fallback ledger rows |
+| 2026-12-03 | `npm run test:integration` (M4.6) | Pass | 89 tests passed, 1 skipped across 22 files in 758.29s; local admin profile, MFA credential, and 5 audit links parked and restored field-for-field |
+| 2026-12-03 | `npm run build` (M4.6) | Pass | `/api/v1/tasks/interpret` remains a dynamic route; production build succeeds |
+| 2026-12-03 | `npm run test:e2e -- --list` (M4.6) | Pass | 1 Playwright health smoke test discovered; browsers not installed locally |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-03 — M4.6 — One constrained correction retry, then manual fallback
+
+- Changed: created `feat/m4.6-correction-retry` from `feat/m4.5-ai-usage-limits` because M4.5 was pushed but not yet merged into `origin/main`; this branch carries the M4.5 commit and will need a rebase if M4.5 lands first. Added `buildTaskInterpretationCorrectionPrompt` in `src/modules/tasks/task-interpretation.js`. Added `interpretTaskWithCorrection` in `src/modules/tasks/task-interpretation.service.js`: after a single `AiInvalidResponseError` it re-prompts once with the validation reason, aggregates usage, and returns `{ fallback: "manual", interpretation: null }` when the correction is also invalid; timeout/unavailable errors still throw without retrying. `interpretTaskWithUsage` now re-checks the token budget before the correction attempt via a new `enforceAiTokenBudget` helper in `src/modules/tasks/ai-usage.service.js`, records one ledger row per operation with outcome `success` or `fallback` plus `attempts`/`correctionAttempted` metadata, and aggregates attempt token usage. `POST /tasks/interpret` returns `{ fallback, reason }` when manual fallback is offered and the interpretation otherwise. Ledger metadata still excludes the customer description. No schema, migration, spec, or ADR changes.
+- Tests: lint pass; unit pass (33 files / 223 tests); focused integration pass (8 tests); full integration pass (89 passed, 1 skipped across 22 files in 758.29s with the local admin profile, MFA credential, and 5 audit links parked and restored field-for-field); production build pass; Playwright discovery pass.
+- Blockers: none. The first full integration run failed only in `admin.test.js` because a local super admin already exists; its profile, MFA credential, and 5 audit links were snapshotted, parked, restored, and verified. Correction retries apply only to invalid AI output; provider timeout/unavailable remains a thrown error. Consolidated M4 coverage remains deferred to M4.7.
+- Next step: M4.7 — M4 tests (Hindi/English input, invalid AI output, no publish without approval).
 
 ### 2026-12-01 — M4.5 — AI usage records, per-user limits, rate limiting
 

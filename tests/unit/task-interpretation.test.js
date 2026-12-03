@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AiInvalidResponseError,
+  AiTimeoutError,
   getAiAdapter,
   parseStructuredOutput,
 } from "@/infrastructure/ai/index.js";
@@ -11,6 +12,7 @@ import {
 } from "@/modules/tasks/task-interpretation.js";
 import {
   interpretTask,
+  interpretTaskWithCorrection,
   interpretTaskWithUsage,
 } from "@/modules/tasks/task-interpretation.service.js";
 import {
@@ -54,6 +56,32 @@ function fakeAdapter(result) {
         model: "test-model",
         usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
         rawText: JSON.stringify(result),
+      };
+    },
+  };
+}
+
+function sequenceAdapter(steps) {
+  const calls = [];
+
+  return {
+    provider: "test",
+    model: "test-model",
+    calls,
+    async generateStructured(input) {
+      calls.push(input);
+      const step = steps[Math.min(calls.length - 1, steps.length - 1)];
+
+      if (step instanceof Error) {
+        throw step;
+      }
+
+      return {
+        data: step,
+        provider: "test",
+        model: "test-model",
+        usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
+        rawText: JSON.stringify(step),
       };
     },
   };
@@ -190,6 +218,82 @@ describe("interpretTask", () => {
   });
 });
 
+describe("interpretTaskWithCorrection", () => {
+  it("retries once with a correction prompt after invalid output", async () => {
+    const adapter = sequenceAdapter([
+      new AiInvalidResponseError("AI response was missing a required property at title."),
+      VALID_INTERPRETATION,
+    ]);
+
+    const result = await interpretTaskWithCorrection(
+      { description: "My kitchen sink is leaking" },
+      { aiAdapter: adapter },
+    );
+
+    expect(result.interpretation.title).toBe(VALID_INTERPRETATION.title);
+    expect(result.fallback).toBeNull();
+    expect(result.correctionAttempted).toBe(true);
+    expect(result.attempts).toHaveLength(2);
+    expect(result.usage).toEqual({ inputTokens: 10, outputTokens: 20, totalTokens: 30 });
+    expect(adapter.calls).toHaveLength(2);
+    expect(adapter.calls[1].prompt).toContain("previous response was rejected");
+    expect(adapter.calls[1].prompt).toContain("My kitchen sink is leaking");
+    expect(adapter.calls[1].schema).toBe(TASK_INTERPRETATION_SCHEMA);
+  });
+
+  it("falls back to manual entry when the correction is also invalid", async () => {
+    const adapter = sequenceAdapter([
+      new AiInvalidResponseError("AI response was not valid JSON."),
+      new AiInvalidResponseError("AI response was not valid JSON."),
+    ]);
+
+    const result = await interpretTaskWithCorrection(
+      { description: "leaking tap" },
+      { aiAdapter: adapter },
+    );
+
+    expect(result.interpretation).toBeNull();
+    expect(result.fallback).toBe("manual");
+    expect(result.correctionAttempted).toBe(true);
+    expect(result.attempts).toHaveLength(2);
+    expect(adapter.calls).toHaveLength(2);
+  });
+
+  it("does not retry non-correctable provider errors", async () => {
+    const adapter = sequenceAdapter([new AiTimeoutError(), VALID_INTERPRETATION]);
+
+    await expect(
+      interpretTaskWithCorrection(
+        { description: "leaking tap" },
+        { aiAdapter: adapter },
+      ),
+    ).rejects.toBeInstanceOf(AiTimeoutError);
+
+    expect(adapter.calls).toHaveLength(1);
+  });
+
+  it("re-checks the token budget before the correction attempt", async () => {
+    const adapter = sequenceAdapter([
+      new AiInvalidResponseError("AI response was not valid JSON."),
+      VALID_INTERPRETATION,
+    ]);
+    const budgetPrompts = [];
+
+    await interpretTaskWithCorrection(
+      { description: "leaking tap" },
+      {
+        aiAdapter: adapter,
+        beforeCorrection: async ({ prompt }) => {
+          budgetPrompts.push(prompt);
+        },
+      },
+    );
+
+    expect(budgetPrompts).toHaveLength(1);
+    expect(budgetPrompts[0]).toContain("previous response was rejected");
+  });
+});
+
 describe("interpretTaskWithUsage", () => {
   const LIMITS = {
     requests: { max: 2, windowMs: 60_000 },
@@ -288,31 +392,70 @@ describe("interpretTaskWithUsage", () => {
     expect(database.rows[0].metadata.limitType).toBe("requests");
   });
 
-  it("records invalid AI output as a validation failure", async () => {
+  it("records a success ledger row after a successful correction retry", async () => {
+    const adapter = sequenceAdapter([
+      new AiInvalidResponseError("AI response was not valid JSON."),
+      VALID_INTERPRETATION,
+    ]);
+    const database = fakeUsageDatabase();
+
+    const result = await interpretTaskWithUsage(
+      { id: "user-1" },
+      { description: "leaking tap" },
+      {
+        aiAdapter: adapter,
+        database,
+        rateLimiter: allowAll,
+        limits: LIMITS,
+      },
+    );
+
+    expect(result.fallback).toBeNull();
+    expect(result.correctionAttempted).toBe(true);
+    expect(database.rows).toHaveLength(1);
+    expect(database.rows[0]).toMatchObject({
+      outcome: "success",
+      model: "test-model",
+      totalTokens: 30,
+    });
+    expect(database.rows[0].metadata).toMatchObject({
+      attempts: 2,
+      correctionAttempted: true,
+    });
+  });
+
+  it("records fallback when AI output is still invalid after the correction retry", async () => {
     const adapter = getAiAdapter({
       env: { AI_DRIVER: "mock", NODE_ENV: "test" },
       mockResult: { title: "Missing fields" },
     });
     const database = fakeUsageDatabase();
 
-    await expect(
-      interpretTaskWithUsage(
-        { id: "user-1" },
-        { description: "leaking tap" },
-        {
-          aiAdapter: adapter,
-          database,
-          rateLimiter: allowAll,
-          limits: LIMITS,
-        },
-      ),
-    ).rejects.toBeInstanceOf(AiInvalidResponseError);
+    const result = await interpretTaskWithUsage(
+      { id: "user-1" },
+      { description: "leaking tap" },
+      {
+        aiAdapter: adapter,
+        database,
+        rateLimiter: allowAll,
+        limits: LIMITS,
+      },
+    );
 
+    expect(result.interpretation).toBeNull();
+    expect(result.fallback).toBe("manual");
+    expect(result.reason).toBeTruthy();
+    expect(result.correctionAttempted).toBe(true);
+    expect(result.attempts).toHaveLength(2);
     expect(database.rows).toHaveLength(1);
     expect(database.rows[0]).toMatchObject({
-      outcome: "validation_failed",
+      outcome: "fallback",
       model: "mock",
       totalTokens: 0,
+    });
+    expect(database.rows[0].metadata).toMatchObject({
+      attempts: 2,
+      correctionAttempted: true,
     });
   });
 });
