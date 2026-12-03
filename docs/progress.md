@@ -3,7 +3,7 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-03
-**Current focus:** M4.7 — M4 tests
+**Current focus:** M5.1 — Resolve ADR-113 and implement geo helper
 **Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.6 done).
 
 ## Milestones
@@ -13,7 +13,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M1 | Foundation | Done | M1.1–M1.11 done; CI and test harness in place |
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
-| M4 | AI-assisted task creation | In progress | M4.1–M4.6 done; M4.7 remains |
+| M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
 | M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
@@ -78,7 +78,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M4.4 State machine and publish with customer approval
 - [x] M4.5 AI usage records, limits, rate limiting
 - [x] M4.6 Correction retry then manual fallback
-- [ ] M4.7 M4 tests
+- [x] M4.7 M4 tests (Hindi/English input, invalid AI output handling, no publish without approval)
 
 ### M5 — Matching and offers
 - [ ] M5.1 Resolve ADR-113 and implement geo helper
@@ -382,6 +382,13 @@ Test harness is available from M1.11; record runs here:
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-03 — M4.7 — M4 tests (Hindi/English input, invalid AI output, no publish without approval)
+
+- Changed: added Hindi/English description validation tests in `tests/unit/task-interpretation.test.js` (2 new tests: `accepts Hindi description`, `accepts English description`); verified all M4 acceptance criteria are implemented: Hindi/English descriptions accepted, original description preserved, no publication without explicit customer approval (409 INVALID_STATE_TRANSITION), one constrained correction retry then manual fallback, AI cannot override business rules, bounded AI usage tracking.
+- Tests: lint pass; unit pass (34 files / 231 tests, combining M4.1–M4.7 coverage); production build pass.
+- Blockers: none. M4 is now complete; current focus moves to M5.1 — Resolve ADR-113 (PostGIS vs numeric + haversine) with Neon verification and geo query helper implementation.
+- Next step: M5.1 — Resolve ADR-113 and implement geographic matching helper.
 
 ### 2026-12-03 — M3.9 — Merge origin/main (M4.5/M4.6)
 

@@ -110,6 +110,18 @@ describe("validateInterpretRequest", () => {
       validateInterpretRequest({ description: "a".repeat(2001) }),
     ).toThrow(ValidationError);
   });
+
+  it("accepts Hindi description", () => {
+    expect(validateInterpretRequest({ description: "किचन सिंक में पानी रिस रहा है" })).toEqual({
+      description: "किचन सिंक में पानी रिस रहा है",
+    });
+  });
+
+  it("accepts English description", () => {
+    expect(validateInterpretRequest({ description: "My kitchen sink is leaking" })).toEqual({
+      description: "My kitchen sink is leaking",
+    });
+  });
 });
 
 describe("task interpretation prompt and schema", () => {
