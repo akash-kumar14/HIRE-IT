@@ -103,7 +103,7 @@ export async function getAdminCatalogData(options = {}) {
 export async function getAdminDashboardData(options = {}) {
   const { database = getDb() } = options;
   const [applications, categories] = await Promise.all([
-    listApplications({ status: "pending", limit: 5, offset: 0 }, { database }),
+    listApplications({ status: "pending", limit: 100, offset: 0 }, { database }),
     listCategories({ limit: 5 }, { database }),
   ]);
 

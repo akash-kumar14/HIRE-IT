@@ -135,7 +135,7 @@ describe("role dashboard data", () => {
     const result = await getAdminDashboardData({ database });
 
     expect(listApplications).toHaveBeenCalledWith(
-      { status: "pending", limit: 5, offset: 0 },
+      { status: "pending", limit: 100, offset: 0 },
       { database },
     );
     expect(result).toMatchObject({

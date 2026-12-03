@@ -110,6 +110,7 @@ Phases:
 - `M3.6` Service areas and availability toggle/weekly schedule endpoints.
 - `M3.7` Qualification expiry enforcement and M3 tests (documents private, unapproved blocked).
 - `M3.8` Role dashboard data and forms: customer/provider/admin pages consume existing M1–M3 data; provider application and admin category/skill/requirement forms use existing endpoints; tasks, offers, and review queues remain explicit placeholders.
+- `M3.9` Admin provider-review UI: the admin overview lists pending applications that open a detail page with submitted applicant, profile, skills, and verification summaries; approve (optional note) and reject (required reason) use the existing M3.5 endpoints and remain audited server-side.
 
 ### M4 — AI-assisted task creation
 

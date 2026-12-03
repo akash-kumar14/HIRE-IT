@@ -2,7 +2,7 @@
 
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
-**Last updated:** 2026-12-01
+**Last updated:** 2026-12-03
 **Current focus:** M4.5 — AI usage records, per-user limits, rate limiting
 **Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.4 done).
 
@@ -12,7 +12,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 |---|---|---|---|
 | M1 | Foundation | Done | M1.1–M1.11 done; CI and test harness in place |
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
-| M3 | Provider applications and verification | Done | M3.1–M3.7 and M3.8a–M3.8c done |
+| M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | In progress | M4.1–M4.4 done; M4.5–M4.7 remain |
 | M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
@@ -69,6 +69,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
   - [x] M3.8a Role dashboard data surfaces
   - [x] M3.8b Provider application form
   - [x] M3.8c Admin category, skill, and requirement forms
+- [x] M3.9 Admin provider-review UI (pending list → detail → approve/reject)
 
 ### M4 — AI-assisted task creation
 - [x] M4.1 Gemini adapter (timeout, mock, structured parsing)
@@ -352,10 +353,32 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-01 | `npm run build` (M4.4) | Pass | `/api/v1/tasks/[id]/publish` and `/api/v1/tasks/[id]/cancel` compile as dynamic routes |
 | 2026-12-01 | `npm run test:integration` (M4.4) | Pass | 85 tests passed across 21 files in 534.45s; local admin profiles parked and restored field-for-field |
 | 2026-12-01 | `npm run test:e2e -- --list` (M4.4) | Pass | 1 Playwright health smoke test discovered; browsers not installed locally |
+| 2026-12-03 | `npm run lint` (M3.9) | Pass | 0 errors, 0 warnings |
+| 2026-12-03 | `npm test` (M3.9) | Pass | 33 unit test files, 215 tests; approve/reject payload builders and admin pending-limit covered |
+| 2026-12-03 | `npx vitest run --config vitest.integration.config.js tests/integration/application-review.test.js` (M3.9) | Pass | 3 tests: list/detail, approve, reject via existing audited endpoints |
+| 2026-12-03 | `npm run build` (M3.9) | Pass | `/admin/applications/[id]` compiles as a dynamic route |
+| 2026-12-03 | `npm run test:e2e -- --list` (M3.9) | Pass | 1 Playwright health smoke test discovered; browsers not installed locally |
+| 2026-12-03 | `npm run lint` (M3.9 fix) | Pass | 0 errors, 0 warnings |
+| 2026-12-03 | `npm test` (M3.9 fix) | Pass | 33 files / 215 tests |
+| 2026-12-03 | `npx vitest run --config vitest.integration.config.js tests/integration/application-review.test.js` (M3.9 fix) | Pass | 3 tests; test now passes `params` as a Promise to mirror Next 16 dynamic-route behavior |
+| 2026-12-03 | `npm run build` (M3.9 fix) | Pass | Admin review and file-download routes compile |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-03 — M3.9 — Fix async route params (approve/reject "valid UUID" error)
+
+- Changed: the M3.5 admin review route handlers read `context.params.id` synchronously, but Next 16 supplies `params` as a Promise, so the id was `undefined` and approve/reject failed with `VALIDATION_ERROR: A valid UUID is required`. Updated `src/app/api/v1/admin/provider-applications/[id]/approve/route.js`, `.../reject/route.js`, and `.../[id]/route.js` to `await params` and mirror the existing handler pattern (e.g. `admin/skills/[id]/route.js`). Applied the same one-line fix to the latent identical bug in `src/app/api/v1/files/[id]/download/route.js`. Integration test `tests/integration/application-review.test.js` now passes `params` as a Promise so the Next 16 contract is exercised.
+- Tests: lint pass; unit pass (33 files / 215 tests); focused application-review integration pass (3 tests) with Promise-based params; production build pass.
+- Blockers: none. No schema, API contract, spec, or ADR changes.
+
+### 2026-12-03 — M3.9 — Admin provider-review UI
+
+- Changed: created `feat/m3.9-admin-review-ui` from `origin/main`. Added `src/app/admin/applications/[id]/page.js`, a dynamic, admin-MFA-guarded detail page that loads `getApplication` and shows the applicant, profile, skills, and verification summaries (document presence only, no contents). Added `src/components/admin/application-review-actions.js` with Approve (optional note) and Reject (required reason) forms that post to the existing M3.5 endpoints via `postJson`, then return to `/admin`. Added `src/lib/ui/admin-application-form.js` with `buildApprovePayload`/`buildRejectPayload`. Updated `src/app/admin/page.js` so each pending review links to the detail page and shows a truncation hint, and raised the overview pending fetch to `limit: 100` in `src/lib/ui/dashboard-data.js`. Documented the phase in `docs/04-implementation-plan.md`. No schema, API, spec, or ADR changes.
+- Tests: lint pass; unit pass (33 files / 215 tests); focused application-review integration pass (3 tests); production build pass with `/admin/applications/[id]` dynamic; Playwright discovery pass.
+- Blockers: none. Viewing uploaded verification documents remains unavailable because no admin download endpoint exists; the detail page shows only whether a document was uploaded. This closes the M3.8 review-queue placeholder so M3 is now end-to-end usable from the admin dashboard.
+- Next step: keep the mainline sequence on M4.5/M4.6 work already on their own branches.
 
 ### 2026-12-01 — M4.4 — Task state machine and publish flow
 
