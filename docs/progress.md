@@ -13,7 +13,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M1 | Foundation | In progress | M1.1–M1.2 done; M1.3–M1.11 pending |
 | M2 | Authentication and authorization | Not started | Phases M2.1–M2.10 |
 | M3 | Provider applications and verification | Not started | Phases M3.1–M3.7 |
-| M4 | AI-assisted task creation | Not started | Phases M4.1–M4.7 |
+| M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
 | M5 | Matching and offers | In progress | M5.1 geo helper implemented; M5.2–M5.8 pending; ADR-113 resolution pending Neon PostGIS verification |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
@@ -62,13 +62,13 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [ ] M3.7 Qualification expiry enforcement and M3 tests
 
 ### M4 — AI-assisted task creation
-- [ ] M4.1 Gemini adapter (timeout, mock, structured parsing)
-- [ ] M4.2 `POST /tasks/interpret` with schema validation
-- [ ] M4.3 Task draft create/update/read preserving original text
-- [ ] M4.4 State machine and publish with customer approval
-- [ ] M4.5 AI usage records, limits, rate limiting
-- [ ] M4.6 Correction retry then manual fallback
-- [ ] M4.7 M4 tests
+- [x] M4.1 Gemini adapter (timeout, mock, structured parsing)
+- [x] M4.2 `POST /tasks/interpret` with schema validation
+- [x] M4.3 Task draft create/update/read preserving original text
+- [x] M4.4 State machine and publish with customer approval
+- [x] M4.5 AI usage records, limits, rate limiting
+- [x] M4.6 Correction retry then manual fallback
+- [x] M4.7 M4 tests (Hindi/English input, invalid AI output handling, no publish without approval)
 
 ### M5 — Matching and offers
 - [x] M5.1 Resolve ADR-113 and implement geo helper
