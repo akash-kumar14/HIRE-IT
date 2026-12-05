@@ -1,7 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client.js";
 import { backgroundJobs } from "@/lib/db/schema/jobs.js";
-import { matchCandidates, matchRuns, tasks } from "@/lib/db/schema/tasks.js";
+import {
+  matchCandidates,
+  matchRuns,
+  offers,
+  tasks,
+} from "@/lib/db/schema/tasks.js";
 import {
   AUDIT_ACTIONS,
   recordAuditEvent,
@@ -13,6 +18,7 @@ export const MATCH_NOTIFICATION_JOB_TYPE = "matching.notify_candidates";
 export const MATCH_RUN_ELIGIBLE_TASK_STATUSES = Object.freeze([
   "published",
   "matching",
+  "offers_received",
 ]);
 
 export class MatchRunNotAllowedError extends Error {
@@ -20,6 +26,15 @@ export class MatchRunNotAllowedError extends Error {
     super(`A match run cannot start while the task is ${status}.`);
     this.name = "MatchRunNotAllowedError";
     this.code = "MATCH_RUN_NOT_ALLOWED";
+    this.status = 409;
+  }
+}
+
+export class MatchRunHasActiveOffersError extends Error {
+  constructor() {
+    super("A rematch is not allowed while submitted offers are still open.");
+    this.name = "MatchRunHasActiveOffersError";
+    this.code = "MATCH_RUN_HAS_ACTIVE_OFFERS";
     this.status = 409;
   }
 }
@@ -63,6 +78,18 @@ export async function createMatchRunForTask(taskId, options = {}) {
 
   if (!MATCH_RUN_ELIGIBLE_TASK_STATUSES.includes(task.status)) {
     throw new MatchRunNotAllowedError(task.status);
+  }
+
+  if (task.status === "offers_received") {
+    const [activeOffer] = await database
+      .select({ id: offers.id })
+      .from(offers)
+      .where(and(eq(offers.taskId, taskId), eq(offers.status, "submitted")))
+      .limit(1);
+
+    if (activeOffer) {
+      throw new MatchRunHasActiveOffersError();
+    }
   }
 
   const ranking = await rankEligibleProvidersForTask(taskId, {
