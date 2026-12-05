@@ -30,7 +30,7 @@ The MVP prioritizes a secure, functional marketplace over premature microservice
 - Provider applications, manual verification, and skill management.
 - AI-assisted task creation with customer approval before publication.
 - Deterministic eligibility filtering, provider ranking, offers, and provider selection.
-- Geographic matching using PostgreSQL (PostGIS geometry or numeric coordinates with haversine), subject to ADR-113 and deployment verification.
+- Geographic matching using PostgreSQL numeric coordinates with application-level haversine (ADR-113, resolved).
 - Scheduling, availability, and booking conflict prevention.
 - Task-specific messaging and private file attachments.
 - Task completion confirmation using OTP.
@@ -151,7 +151,7 @@ A job is not the source of truth for financial state. Durable business records m
 ## 8. Technology boundaries
 
 - **Drizzle ORM:** relational data access and versioned migrations.
-- **PostgreSQL:** transactions, constraints, durable job state, and geographic queries (PostGIS geometry or numeric coordinates with haversine — decision open, see SPEC-006 ADR-113).
+- **PostgreSQL:** transactions, constraints, durable job state, and geographic queries (numeric coordinates with haversine, see SPEC-006 ADR-113).
 - **Gemini adapter:** AI requests, schema validation, timeouts, and usage records.
 - **R2 adapter:** private uploads, authorized downloads, expiring signed URLs.
 - **Email adapter:** Resend with retryable delivery and development mock.

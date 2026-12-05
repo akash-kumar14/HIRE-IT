@@ -2,7 +2,7 @@
 
 ## 1. Database principles
 
-- PostgreSQL on Neon, Drizzle ORM. Geographic matching is either PostGIS geometry or numeric coordinates with haversine (open decision, ADR-113).
+- PostgreSQL on Neon, Drizzle ORM. Geographic matching uses numeric coordinates with application-level haversine (ADR-113, resolved).
 - UUID primary keys for business entities.
 - UTC timestamps stored as `timestamptz`; retain IANA timezone context for local schedules.
 - Money stored as integer minor units plus currency code.
@@ -166,21 +166,18 @@ A transition service must validate actor, current state, eligibility, and precon
 
 Payment and payout lifecycles are separate from task lifecycle.
 
-## 8. Geographic data (ADR-113, open)
+## 8. Geographic data (ADR-113, resolved)
 
-Two implementation options are documented; the choice is deferred pending Neon PostGIS verification:
+ADR-113 is resolved in favour of **numeric coordinates**: `numeric(10,7)` latitude/longitude columns with application-level haversine distance and no GiST index. Neon dev-branch verification on 2026-12-04 showed PostgreSQL 18.7 with the PostGIS extension available but not installed, so the already-migrated numeric schema is retained for the Agra MVP. Adopting PostGIS would require `CREATE EXTENSION postgis`, a migration from numeric columns to `geography(Point, 4326)`, and GiST indexes; revisit that once candidate volume outgrows the bounding-box prefilter.
 
-1. **PostGIS geometry:** `geography(Point, 4326)` columns with GiST indexes, distance in meters via geography operations.
-2. **Numeric coordinates:** `numeric(10,7)` latitude/longitude columns (current schema) with application-level haversine distance filtering and no GiST index.
+The helper lives in `src/modules/matching/geo.js`: haversine distance in meters (mean Earth radius 6371008.8 m), an inclusive radius check, and a bounding-box prefilter that can run against the existing `latitude`/`longitude` indexes before the exact distance check.
 
-Both options must preserve the following behavior:
+The resolution preserves the following behavior:
 
 - Public profiles expose approximate service areas only.
 - Exact customer address is revealed only to the selected provider when required for a confirmed appointment.
-- Remote tasks are exempt from distance penalties.
-- Distance is computed with a documented meter unit and index usage is verified before relying on it at scale.
-
-Verify PostGIS availability and current Drizzle integration on the selected database plan before implementation.
+- Remote tasks are exempt from distance penalties; callers skip the geo helper for `remote` tasks.
+- Distance is computed with a documented meter unit, and index usage is verified before relying on it at scale.
 
 ## 9. Migrations and tests
 
@@ -195,5 +192,5 @@ Test:
 - Ledger balance and immutable history.
 - OTP expiry/single use.
 - Unauthorized task transitions.
-- PostGIS distance queries and index usage.
+- Geographic distance helper (haversine) and bounding-box index usage.
 - Migration and restore procedures.

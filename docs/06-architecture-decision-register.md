@@ -67,7 +67,7 @@ The consultation register contains ADR-001 through ADR-109. The following groupe
 - **ADR-110 (supersedes ADR-003, ADR-007):** Implementation language is JavaScript/JSX (not TypeScript), and the ORM is Drizzle (not Prisma). Newer Next.js major versions are adopted as released; the current baseline is Next.js 16, not 15.
 - **ADR-111 (supersedes ADR-008):** Authentication is a custom email/password session implementation using hashed passwords (`bcryptjs`), `user_sessions`, and TOTP (`otplib`). Auth.js is not part of the baseline.
 - **ADR-112:** Canonical task states are `draft`, `published`, `matching`, `offers_received`, `assigned`, `in_progress`, `completed`, `disputed`, `cancelled`. The earlier `provider_selected` and `completion_submitted` names are retired.
-- **ADR-113:** Geographic matching remains an open decision between (a) PostGIS geometry columns with GiST indexes and (b) numeric latitude/longitude with application-level haversine filtering. Both are documented; implementation choice is deferred pending Neon PostGIS verification.
+- **ADR-113 (resolved 2026-12-04):** Geographic matching uses option (b): `numeric(10,7)` latitude/longitude columns with application-level haversine distance in meters and a bounding-box prefilter, no GiST index. Neon dev-branch verification on 2026-12-04: PostgreSQL 18.7; the PostGIS extension is available in `pg_available_extensions` but is not installed. Installing it would require `CREATE EXTENSION postgis`, migrating the existing numeric columns to `geography(Point, 4326)`, and adding GiST indexes. The Agra MVP keeps the already-migrated numeric schema; revisit PostGIS geometry at scale. Helper: `src/modules/matching/geo.js` (mean Earth radius 6371008.8 m).
 - **ADR-114:** API responses use `{ success, data, meta }` for success and `{ success, error }` for failures, including a `meta.requestId` correlation identifier.
 
 ## 3. Initial matching weights
@@ -109,7 +109,7 @@ Hard eligibility is applied before ranking. Remote tasks have no distance penalt
 8. Endpoint payload schemas and generated OpenAPI spec.
 9. Production budget and hosting/service plan.
 10. Applicable privacy, consumer, tax, payment, and cyber-incident obligations.
-11. Geographic matching implementation: PostGIS geometry vs numeric coordinates with haversine (ADR-113), pending Neon PostGIS verification.
+11. Geographic matching implementation: resolved to numeric coordinates with haversine (ADR-113); revisit PostGIS geometry at scale.
 
 Resolve each item before the dependent feature or launch milestone; not every item blocks initial repository setup.
 
