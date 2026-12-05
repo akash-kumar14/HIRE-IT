@@ -11,6 +11,34 @@ const OFFER_CURRENCIES = ["INR"];
 const MAX_AMOUNT_MINOR_UNITS = 2_000_000_000;
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_TERMS_JSON_LENGTH = 5000;
+const MAX_IDEMPOTENCY_KEY_LENGTH = 255;
+
+export class IdempotencyKeyRequiredError extends Error {
+  constructor(message = "The Idempotency-Key header is required.") {
+    super(message);
+    this.name = "IdempotencyKeyRequiredError";
+    this.code = "IDEMPOTENCY_KEY_REQUIRED";
+    this.status = 400;
+  }
+}
+
+export function requireIdempotencyKey(request) {
+  const raw = request?.headers?.get?.("idempotency-key");
+
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    throw new IdempotencyKeyRequiredError();
+  }
+
+  const key = raw.trim();
+
+  if (key.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
+    throw new IdempotencyKeyRequiredError(
+      `The Idempotency-Key header must be at most ${MAX_IDEMPOTENCY_KEY_LENGTH} characters.`,
+    );
+  }
+
+  return key;
+}
 
 function requireObject(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {

@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-05
-**Current focus:** M5.6 — Accept/decline with atomic assignment and idempotency
-**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.5 done).
+**Current focus:** M5.7 — Rematch and no-offer path
+**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.6 done).
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
-| M5 | Matching and offers | In progress | M5.1–M5.5 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw with authorization); phases M5.6–M5.8 remaining |
+| M5 | Matching and offers | In progress | M5.1–M5.6 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw; accept/decline with atomic assignment and idempotency); phases M5.7–M5.8 remaining |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
@@ -86,7 +86,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M5.3 Ranking v1 with score breakdown
 - [x] M5.4 Match runs/candidates and batched notifications
 - [x] M5.5 Offers create/list/read/update/withdraw
-- [ ] M5.6 Accept/decline with atomic assignment and idempotency
+- [x] M5.6 Accept/decline with atomic assignment and idempotency
 - [ ] M5.7 Rematch and no-offer path
 - [ ] M5.8 M5 tests (eligibility, remote, concurrency, ranking trace)
 
@@ -389,10 +389,21 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-05 | `npm run lint` (M5.5) | Pass | 0 errors, 0 warnings |
 | 2026-12-05 | `npm test` (M5.5) | Pass | 39 unit test files, 314 tests (first run hit the known bcrypt password-test load timeout; rerun all green) |
 | 2026-12-05 | `npm run build` (M5.5) | Pass | Production build succeeds; adds `/api/v1/tasks/[id]/offers`, `/api/v1/offers/[id]`, `/api/v1/offers/[id]/withdraw` |
+| 2026-12-05 | `npx vitest run tests/unit/offer-selection.test.js` (M5.6) | Pass | 18 accept/decline, idempotency, and concurrency tests |
+| 2026-12-05 | `npm run lint` (M5.6) | Pass | 0 errors, 0 warnings |
+| 2026-12-05 | `npm test` (M5.6) | Pass | 40 unit test files, 332 tests (first run hit the known bcrypt password-test load timeout; rerun all green) |
+| 2026-12-05 | `npm run build` (M5.6) | Pass | Production build succeeds; adds `/api/v1/offers/[id]/accept` and `/api/v1/offers/[id]/decline` |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-05 — M5.6 — Accept/decline with atomic assignment and idempotency
+
+- Changed: created `feat/m5.6-accept-decline` from `feat/m5.5-offers`. Added `src/modules/offers/offer-selection.service.js` with `acceptOffer` and `declineOffer`. Acceptance requires an `Idempotency-Key` header (new `requireIdempotencyKey` in `offers.validation.js`), claims a scoped `idempotency_records` row inside the transaction (`ON CONFLICT DO NOTHING` then fingerprint check), replays completed results, rejects reused keys and in-progress duplicates, verifies task ownership and the `offers_received → assigned` transition, re-runs eligibility (`findEligibleProvidersForTask`) so revoked/rejected/expired providers cannot be selected, inserts one active `task_assignments` row (partial unique index + `ON CONFLICT DO NOTHING` for concurrency), marks the offer accepted with agreed amount/currency, assigns the task, auto-declines remaining submitted offers, audits via new `AUDIT_ACTIONS.TASK_ASSIGNED`, and completes the idempotency record with the stored result. Decline requires the task customer, is idempotent for already-declined offers, only declines `submitted` offers, and audits via new `AUDIT_ACTIONS.OFFER_DECLINED`. Added routes `src/app/api/v1/offers/[id]/accept/route.js` and `src/app/api/v1/offers/[id]/decline/route.js`. Added `tests/unit/offer-selection.test.js`. No schema, migration, spec, or ADR changes.
+- Tests: `npx vitest run tests/unit/offer-selection.test.js` pass (18 tests); `npm run lint` pass; `npm test` pass (40 files / 332 tests); `npm run build` pass.
+- Blockers: acceptance reuses full M5.2 eligibility, including service-area distance, so a provider whose service area shrinks after offering may be rejected (intentional but could surprise; revisit if product wants acceptance-only qualification checks). Idempotency records are only used for accept, not decline. No notification/email on acceptance yet (M6.5). No integration test added (needs a disposable database; M5.8 covers concurrency).
+- Next step: M5.7 — rematch and no-offer customer-control path.
 
 ### 2026-12-05 — M5.5 — Offers create/list/read/update/withdraw
 
