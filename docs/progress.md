@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-05
-**Current focus:** M6.1 — Weekly availability and exceptions
-**Overall status:** Documentation baseline complete; M1–M5 done; M6 not started.
+**Current focus:** M6.2 — Booking create/cancel with DB conflict constraint
+**Overall status:** Documentation baseline complete; M1–M5 done; M6 in progress (M6.1 done).
 
 ## Milestones
 
@@ -15,7 +15,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
 | M5 | Matching and offers | Done | M5.1–M5.8 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw; accept/decline with atomic assignment and idempotency; rematch + match trace; M5 integration acceptance tests) |
-| M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
+| M6 | Scheduling and communication | In progress | M6.1 done (weekly availability preserved, availability exceptions create/delete, toggle preserves bookings); M6.2–M6.6 remaining |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
 | M9 | Operational readiness | Not started | Phases M9.1–M9.6 |
@@ -91,7 +91,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M5.8 M5 tests (eligibility, remote, concurrency, ranking trace)
 
 ### M6 — Scheduling and communication
-- [ ] M6.1 Weekly availability and exceptions
+- [x] M6.1 Weekly availability and exceptions
 - [ ] M6.2 Booking create/cancel with DB conflict constraint
 - [ ] M6.3 Conversations and messages with participant authorization
 - [ ] M6.4 Attachments via R2 with validation
@@ -401,10 +401,22 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-05 | `npm run lint` (M5.8) | Pass | 0 errors, 0 warnings |
 | 2026-12-05 | `npm test` (M5.8) | Pass | 41 unit test files, 344 tests |
 | 2026-12-05 | `npm run build` (M5.8) | Pass | Production build succeeds; no app-code changes |
+| 2026-12-05 | `npx vitest run tests/unit/provider-settings.test.js` (M6.1) | Pass | 12 validation/service tests including exception create/delete and no booking mutation on toggle |
+| 2026-12-05 | `npx vitest run --config vitest.integration.config.js tests/integration/provider-settings.test.js` (M6.1) | Pass | 6 endpoint tests including exception create/read/delete, ownership, validation, and unapproved rejection (51s) |
+| 2026-12-05 | `npm run lint` (M6.1) | Pass | 0 errors, 0 warnings |
+| 2026-12-05 | `npm test` (M6.1) | Pass | 41 unit test files, 347 tests (hit the known bcrypt password-test load timeout twice; passed in isolation and on the final full rerun) |
+| 2026-12-05 | `npm run build` (M6.1) | Pass | Production build succeeds; adds `/api/v1/providers/me/availability/exceptions` and `/api/v1/providers/me/availability/exceptions/[id]` |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-05 — M6.1 — Weekly availability and exceptions
+
+- Changed: created `feat/m6.1-availability` from `feat/m5.8-m5-tests`. Reused the existing weekly-slot/toggle implementation and added availability exceptions: `validateAvailabilityExceptionCreate` in `provider-settings.validation.js` (absolute ISO `startsAt`/`endsAt`, `endsAt > startsAt`, optional boolean `isAvailable` defaulting false, optional trimmed reason up to 500 chars), `createOwnAvailabilityException` and `deleteOwnAvailabilityException` in `provider-settings.service.js` (owned profile required, approved provider required, qualification-expiry check only when creating an `isAvailable: true` extra window; delete is scoped by both exception id and provider id), and `toAvailabilityException`. `GET /providers/me/availability` now returns `exceptions` in addition to `isAvailable` and `weeklySlots`. Added routes `src/app/api/v1/providers/me/availability/exceptions/route.js` (POST) and `src/app/api/v1/providers/me/availability/exceptions/[id]/route.js` (DELETE). The disable toggle still updates only `provider_profiles.isAvailable`; it does not cancel or delete bookings or weekly slots. No schema, migration, spec, or ADR changes.
+- Tests: `npx vitest run tests/unit/provider-settings.test.js` pass (12 tests); `npx vitest run --config vitest.integration.config.js tests/integration/provider-settings.test.js` pass (6 tests, ~51s); `npm run lint` pass; `npm test` pass (41 files / 347 tests; the known bcrypt load timeout hit twice, passed in isolation and on the final full rerun); `npm run build` pass.
+- Blockers: exception overlap is not rejected, so conflicting available/unavailable windows can coexist and consumers must define precedence; the spec only defines POST/DELETE, so exceptions are listed through `GET /availability` rather than a dedicated GET route. The toggle's booking-preservation is enforced by not touching booking tables and is asserted at the unit level; a real booking-row assertion waits for M6.2 when booking creation exists. Full integration suite was not rerun, only the provider-settings file.
+- Next step: M6.2 — booking create/cancel with timezone handling and DB conflict constraint.
 
 ### 2026-12-05 — M5.8 — M5 acceptance tests
 

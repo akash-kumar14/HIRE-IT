@@ -1,20 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { providerAvailability } from "@/lib/db/schema/bookings.js";
+import {
+  availabilityExceptions,
+  providerAvailability,
+} from "@/lib/db/schema/bookings.js";
 import {
   providerProfiles,
   providerServiceAreas,
 } from "@/lib/db/schema/providers.js";
 import { ProviderProfileNotFoundError } from "@/modules/providers/provider-applications.service.js";
 import {
+  AvailabilityExceptionNotFoundError,
   ProviderNotApprovedError,
   ServiceAreaNotFoundError,
+  createOwnAvailabilityException,
   createOwnServiceArea,
+  deleteOwnAvailabilityException,
   deleteOwnServiceArea,
   getOwnAvailability,
   replaceWeeklyAvailability,
   setOwnAvailability,
 } from "@/modules/providers/provider-settings.service.js";
 import {
+  validateAvailabilityExceptionCreate,
   validateAvailabilityToggle,
   validateServiceAreaCreate,
   validateWeeklyAvailability,
@@ -46,6 +53,8 @@ function createFakeDatabase({
   hasProfile = true,
   areas = [],
   slots = [],
+  exceptions = [],
+  exceptionDeleteResult = null,
   areaExists = true,
 } = {}) {
   const now = new Date();
@@ -64,6 +73,7 @@ function createFakeDatabase({
     areaUpdates: [],
     insertedAreas: [],
     insertedSlots: [],
+    insertedExceptions: [],
   };
   const database = {
     select: (fields) => ({
@@ -77,6 +87,7 @@ function createFakeDatabase({
         if (table === providerAvailability) {
           rows = fields?.total ? [{ total: slots.length }] : slots;
         }
+        if (table === availabilityExceptions) rows = exceptions;
 
         return { where: () => rowsResult(rows) };
       },
@@ -94,9 +105,16 @@ function createFakeDatabase({
         },
       }),
     }),
-    delete: () => ({
+    delete: (table) => ({
       where: () => {
         state.operations.push("delete");
+
+        if (table === availabilityExceptions) {
+          return mutationResult(
+            exceptionDeleteResult ? [exceptionDeleteResult] : [],
+          );
+        }
+
         return mutationResult([]);
       },
     }),
@@ -108,6 +126,9 @@ function createFakeDatabase({
 
           if (table === providerServiceAreas) state.insertedAreas.push(...rows);
           if (table === providerAvailability) state.insertedSlots.push(...rows);
+          if (table === availabilityExceptions) {
+            state.insertedExceptions.push(...rows);
+          }
 
           return rows.map((row, index) => ({
             id: `${AREA_ID.slice(0, -1)}${index}`,
@@ -140,6 +161,12 @@ const weeklyInput = {
       isAvailable: true,
     },
   ],
+};
+
+const exceptionInput = {
+  startsAt: "2026-12-10T09:00:00.000Z",
+  endsAt: "2026-12-10T13:00:00.000Z",
+  reason: "  Training  ",
 };
 
 describe("provider settings validation", () => {
@@ -185,6 +212,59 @@ describe("provider settings validation", () => {
       validateWeeklyAvailability({ slots: [{ ...slot, timezone: "Mars/Base" }] }),
     ).toThrow("Timezone must be a valid IANA timezone.");
   });
+
+  it("validates availability exceptions as absolute windows", () => {
+    expect(validateAvailabilityExceptionCreate(exceptionInput)).toEqual({
+      startsAt: new Date(exceptionInput.startsAt),
+      endsAt: new Date(exceptionInput.endsAt),
+      isAvailable: false,
+      reason: "Training",
+    });
+    expect(
+      validateAvailabilityExceptionCreate({
+        ...exceptionInput,
+        isAvailable: true,
+        reason: undefined,
+      }),
+    ).toMatchObject({ isAvailable: true, reason: null });
+
+    expect(() => validateAvailabilityExceptionCreate({})).toThrow(
+      "Starts at must be an ISO timestamp.",
+    );
+    expect(() =>
+      validateAvailabilityExceptionCreate({
+        ...exceptionInput,
+        startsAt: "not-a-date",
+      }),
+    ).toThrow("Starts at must be an ISO timestamp.");
+    expect(() =>
+      validateAvailabilityExceptionCreate({
+        ...exceptionInput,
+        startsAt: "2099-01-05",
+      }),
+    ).toThrow("Starts at must be an ISO timestamp.");
+    expect(() =>
+      validateAvailabilityExceptionCreate({
+        ...exceptionInput,
+        endsAt: exceptionInput.startsAt,
+      }),
+    ).toThrow("Ends at must be after starts at.");
+    expect(() =>
+      validateAvailabilityExceptionCreate({ ...exceptionInput, reason: 42 }),
+    ).toThrow("Reason must be a string.");
+    expect(() =>
+      validateAvailabilityExceptionCreate({
+        ...exceptionInput,
+        reason: "x".repeat(501),
+      }),
+    ).toThrow("Reason must be at most 500 characters.");
+    expect(() =>
+      validateAvailabilityExceptionCreate({
+        ...exceptionInput,
+        isAvailable: "yes",
+      }),
+    ).toThrow("Is available must be a boolean.");
+  });
 });
 
 describe("provider settings services", () => {
@@ -228,6 +308,7 @@ describe("provider settings services", () => {
       setOwnAvailability(user, { isAvailable: false }, { database: approved.database }),
     ).resolves.toEqual({ isAvailable: false });
     expect(approved.state.profileUpdates).toEqual([{ isAvailable: false }]);
+    expect(approved.state.operations).toEqual([]);
   });
 
   it("replaces weekly slots in one transaction and can clear them", async () => {
@@ -260,16 +341,94 @@ describe("provider settings services", () => {
         isAvailable: true,
       },
     ];
-    const { database } = createFakeDatabase({ slots });
+    const exceptions = [
+      {
+        id: "9e9c4b17-5a2d-4f68-8b10-7c6d9e2a4f34",
+        startsAt: new Date(exceptionInput.startsAt),
+        endsAt: new Date(exceptionInput.endsAt),
+        isAvailable: false,
+        reason: "Training",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ];
+    const { database } = createFakeDatabase({ slots, exceptions });
 
     await expect(getOwnAvailability(user, { database })).resolves.toEqual({
       isAvailable: false,
       weeklySlots: slots,
+      exceptions,
     });
 
     const missing = createFakeDatabase({ hasProfile: false });
     await expect(getOwnAvailability(user, { database: missing.database })).rejects.toBeInstanceOf(
       ProviderProfileNotFoundError,
     );
+  });
+
+  it("creates time-off exceptions for approved providers", async () => {
+    const { database, state } = createFakeDatabase();
+
+    const created = await createOwnAvailabilityException(
+      user,
+      validateAvailabilityExceptionCreate(exceptionInput),
+      { database },
+    );
+
+    expect(created).toMatchObject({
+      startsAt: new Date(exceptionInput.startsAt),
+      endsAt: new Date(exceptionInput.endsAt),
+      isAvailable: false,
+      reason: "Training",
+    });
+    expect(state.insertedExceptions[0]).toMatchObject({
+      providerProfileId: PROFILE_ID,
+      startsAt: new Date(exceptionInput.startsAt),
+      endsAt: new Date(exceptionInput.endsAt),
+      isAvailable: false,
+      reason: "Training",
+    });
+
+    const pending = createFakeDatabase({ status: "pending" });
+
+    await expect(
+      createOwnAvailabilityException(
+        user,
+        validateAvailabilityExceptionCreate(exceptionInput),
+        { database: pending.database },
+      ),
+    ).rejects.toBeInstanceOf(ProviderNotApprovedError);
+    expect(pending.state.insertedExceptions).toHaveLength(0);
+  });
+
+  it("deletes only the provider's own exceptions", async () => {
+    const exception = {
+      id: "9e9c4b17-5a2d-4f68-8b10-7c6d9e2a4f34",
+      startsAt: new Date(exceptionInput.startsAt),
+      endsAt: new Date(exceptionInput.endsAt),
+      isAvailable: false,
+      reason: "Training",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const { database, state } = createFakeDatabase({
+      exceptionDeleteResult: exception,
+    });
+
+    const deleted = await deleteOwnAvailabilityException(
+      user,
+      exception.id,
+      { database },
+    );
+
+    expect(deleted.id).toBe(exception.id);
+    expect(state.operations).toContain("delete");
+
+    const missing = createFakeDatabase();
+    await expect(
+      deleteOwnAvailabilityException(user, exception.id, {
+        database: missing.database,
+      }),
+    ).rejects.toBeInstanceOf(AvailabilityExceptionNotFoundError);
   });
 });

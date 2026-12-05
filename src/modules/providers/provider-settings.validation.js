@@ -16,7 +16,10 @@ export {
 const LATITUDE_PATTERN = /^-?\d{1,2}(?:\.\d{1,7})?$/;
 const LONGITUDE_PATTERN = /^-?\d{1,3}(?:\.\d{1,7})?$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const ISO_TIMESTAMP_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
 const MAX_WEEKLY_SLOTS = 21;
+const MAX_EXCEPTION_REASON_LENGTH = 500;
 
 function requireObject(value, message = "Request body must be a JSON object.") {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -161,4 +164,53 @@ export function validateWeeklyAvailability(body) {
   });
 
   return { slots };
+}
+
+function requireTimestamp(value, field) {
+  if (typeof value !== "string" || !ISO_TIMESTAMP_PATTERN.test(value.trim())) {
+    throw new ValidationError(`${field} must be an ISO timestamp.`);
+  }
+
+  const parsed = new Date(value.trim());
+
+  if (Number.isNaN(parsed.getTime())) {
+    throw new ValidationError(`${field} must be an ISO timestamp.`);
+  }
+
+  return parsed;
+}
+
+function optionalReason(value) {
+  if (value === undefined || value === null) return null;
+
+  if (typeof value !== "string") {
+    throw new ValidationError("Reason must be a string.");
+  }
+
+  const reason = value.trim();
+
+  if (reason.length > MAX_EXCEPTION_REASON_LENGTH) {
+    throw new ValidationError(
+      `Reason must be at most ${MAX_EXCEPTION_REASON_LENGTH} characters.`,
+    );
+  }
+
+  return reason || null;
+}
+
+export function validateAvailabilityExceptionCreate(body) {
+  const input = requireObject(body);
+  const startsAt = requireTimestamp(input.startsAt, "Starts at");
+  const endsAt = requireTimestamp(input.endsAt, "Ends at");
+
+  if (endsAt <= startsAt) {
+    throw new ValidationError("Ends at must be after starts at.");
+  }
+
+  return {
+    startsAt,
+    endsAt,
+    isAvailable: optionalBoolean(input.isAvailable, "Is available", false),
+    reason: optionalReason(input.reason),
+  };
 }
