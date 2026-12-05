@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-05
-**Current focus:** M5.7 — Rematch and no-offer path
-**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.6 done).
+**Current focus:** M5.8 — M5 tests (eligibility, remote, concurrency, ranking trace)
+**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.7 done).
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
-| M5 | Matching and offers | In progress | M5.1–M5.6 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw; accept/decline with atomic assignment and idempotency); phases M5.7–M5.8 remaining |
+| M5 | Matching and offers | In progress | M5.1–M5.7 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw; accept/decline with atomic assignment and idempotency; rematch + match trace for the customer-control path); M5.8 remaining |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
@@ -87,7 +87,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M5.4 Match runs/candidates and batched notifications
 - [x] M5.5 Offers create/list/read/update/withdraw
 - [x] M5.6 Accept/decline with atomic assignment and idempotency
-- [ ] M5.7 Rematch and no-offer path
+- [x] M5.7 Rematch and no-offer path
 - [ ] M5.8 M5 tests (eligibility, remote, concurrency, ranking trace)
 
 ### M6 — Scheduling and communication
@@ -393,10 +393,21 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-05 | `npm run lint` (M5.6) | Pass | 0 errors, 0 warnings |
 | 2026-12-05 | `npm test` (M5.6) | Pass | 40 unit test files, 332 tests (first run hit the known bcrypt password-test load timeout; rerun all green) |
 | 2026-12-05 | `npm run build` (M5.6) | Pass | Production build succeeds; adds `/api/v1/offers/[id]/accept` and `/api/v1/offers/[id]/decline` |
+| 2026-12-05 | `npx vitest run tests/unit/rematch.test.js` (M5.7) | Pass | 12 match-trace, rematch guard, ownership, and audit tests |
+| 2026-12-05 | `npm run lint` (M5.7) | Pass | 0 errors, 0 warnings |
+| 2026-12-05 | `npm test` (M5.7) | Pass | 41 unit test files, 344 tests |
+| 2026-12-05 | `npm run build` (M5.7) | Pass | Production build succeeds; adds `/api/v1/tasks/[id]/matches` and `/api/v1/tasks/[id]/rematch` |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-05 — M5.7 — Rematch and no-offer customer-control path
+
+- Changed: created `feat/m5.7-rematch-no-offer` from `feat/m5.6-accept-decline`. Added `src/modules/matching/rematch.service.js` with `getTaskMatches` (customer-owner read of the latest `match_runs` row and its ranked `match_candidates`, joining provider display names; returns an empty trace when no run exists) and `rematchTask` (customer-owner, verified-customer route; allows `published`, `matching`, and `offers_received`; delegates to `createMatchRunForTask`; records `AUDIT_ACTIONS.TASK_REMATCH` with the actor and candidate count). Extended `match-runs.service.js` so `createMatchRunForTask` accepts `offers_received` but rejects it with `MATCH_RUN_HAS_ACTIVE_OFFERS` (409) while any `submitted` offer remains; this preserves customer control without reverting task state or violating ADR-112. Added routes `src/app/api/v1/tasks/[id]/matches/route.js` (GET) and `src/app/api/v1/tasks/[id]/rematch/route.js` (POST), plus `tests/unit/rematch.test.js`. Score values are returned as numbers. No schema, migration, spec, or ADR changes.
+- Tests: `npx vitest run tests/unit/rematch.test.js` pass (12 tests); `npm run lint` pass; `npm test` pass (41 files / 344 tests); `npm run build` pass.
+- Blockers: initial matching is still customer-triggered through `POST /tasks/{id}/rematch`; publishing does not auto-enqueue a match run, so batched/scheduled matching must be wired before launch (M9 scheduler or a later M5/M6 integration). Rematch has no cooldown or per-customer rate limit yet, so repeated calls can enqueue duplicate notification jobs and send repeat opportunities (revisit before pilot). Rematching an `offers_received` task intentionally stays in `offers_received`; if product wants the task to re-enter `matching`, ADR-112 and the state machine need an explicit transition. Candidate traces expose score breakdowns and distances only to the task customer (no provider contact details or precise addresses). The notification job still waits for the M9.2 worker. No integration test added (needs a disposable database; M5.8 covers concurrency/trace).
+- Next step: M5.8 — M5 tests (eligibility, remote, concurrency, ranking trace).
 
 ### 2026-12-05 — M5.6 — Accept/decline with atomic assignment and idempotency
 
