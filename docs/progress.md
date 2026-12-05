@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-05
-**Current focus:** M5.4 — Match runs/candidates and batched notifications
-**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.3 done).
+**Current focus:** M5.5 — Offers create/list/read/update/withdraw
+**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.4 done).
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
-| M5 | Matching and offers | In progress | M5.1–M5.3 done (ADR-113 geo helper; hard eligibility filters; ranking v1); phases M5.4–M5.8 remaining |
+| M5 | Matching and offers | In progress | M5.1–M5.4 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job); phases M5.5–M5.8 remaining |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
@@ -84,7 +84,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M5.1 Resolve ADR-113 and implement geo helper
 - [x] M5.2 Hard eligibility filters
 - [x] M5.3 Ranking v1 with score breakdown
-- [ ] M5.4 Match runs/candidates and batched notifications
+- [x] M5.4 Match runs/candidates and batched notifications
 - [ ] M5.5 Offers create/list/read/update/withdraw
 - [ ] M5.6 Accept/decline with atomic assignment and idempotency
 - [ ] M5.7 Rematch and no-offer path
@@ -381,10 +381,21 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-05 | `npm run lint` (M5.3) | Pass | 0 errors, 0 warnings |
 | 2026-12-05 | `npm test` (M5.3) | Pass | 37 unit test files, 280 tests |
 | 2026-12-05 | `npm run build` (M5.3) | Pass | Production build succeeds; no route changes |
+| 2026-12-05 | `npx vitest run tests/unit/match-runs.test.js` (M5.4) | Pass | 8 match-run persistence + notification tests |
+| 2026-12-05 | `npm run lint` (M5.4) | Pass | 0 errors, 0 warnings |
+| 2026-12-05 | `npm test` (M5.4) | Pass | 38 unit test files, 288 tests (one bcrypt password-test timeout under load passed on rerun and in isolation) |
+| 2026-12-05 | `npm run build` (M5.4) | Pass | Production build succeeds; no route changes |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-05 — M5.4 — Match runs/candidates and batched notifications
+
+- Changed: created `feat/m5.4-match-runs` from `feat/m5.3-ranking-v1`. Added `src/modules/matching/match-runs.service.js` with `createMatchRunForTask`, which loads the task (reusing `TaskNotFoundError`), requires `published`/`matching` (else `MATCH_RUN_NOT_ALLOWED` 409), reuses `rankEligibleProvidersForTask`, then in one transaction inserts a `match_runs` row (`running` → `completed` with `startedAt`/`completedAt`), batch-inserts ranked `match_candidates` (rank, score, score breakdown, distance, `candidate` status), transitions `published → matching`, records an audit event via new `AUDIT_ACTIONS.TASK_MATCHING`, and enqueues a `matching.notify_candidates` `background_jobs` row keyed idempotently on the run id. Added `src/modules/matching/match-notifications.service.js` with `notifyMatchCandidates` (the job handler body), which joins candidates to provider users, inserts in-app `notifications` (type `system`, `data.kind = task_opportunity`) in batches of 100, marks candidates `notified` with `notifiedAt` per chunk transaction, and is idempotent across retries because only `candidate` rows are selected. Added `tests/unit/match-runs.test.js`. No schema, migration, route, spec, or ADR changes; the generic job claim/lease runner remains M9.2.
+- Tests: `npx vitest run tests/unit/match-runs.test.js` pass (8 tests); `npm run lint` pass; `npm test` pass (38 files / 288 tests); `npm run build` pass.
+- Blockers: match notifications use the existing `system` notification type with a `task_opportunity` data payload because the `notification_type` enum has no dedicated match value; adding one would need a migration (deferred). The notification job is enqueued but not executed until the M9.2 worker loop exists. No integration test added (needs a disposable database).
+- Next step: M5.5 — offers create/list/read/update/withdraw.
 
 ### 2026-12-05 — M5.3 — Ranking v1 with score breakdown
 
