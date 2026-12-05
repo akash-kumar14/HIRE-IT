@@ -36,7 +36,7 @@ The MVP prioritizes a secure, functional marketplace over premature microservice
 - Provider applications, manual verification, and skill management.
 - AI-assisted task creation with customer approval before publication.
 - Deterministic eligibility filtering, provider ranking, offers, and provider selection.
-- Geographic matching using PostgreSQL (PostGIS geometry or numeric coordinates with haversine), subject to ADR-113 and deployment verification.
+- Geographic matching using PostgreSQL numeric coordinates with application-level haversine (ADR-113, resolved).
 - Scheduling, availability, and booking conflict prevention.
 - Task-specific messaging and private file attachments.
 - Task completion confirmation using OTP.
@@ -157,7 +157,7 @@ A job is not the source of truth for financial state. Durable business records m
 ## 8. Technology boundaries
 
 - **Drizzle ORM:** relational data access and versioned migrations.
-- **PostgreSQL:** transactions, constraints, durable job state, and geographic queries (PostGIS geometry or numeric coordinates with haversine — decision open, see SPEC-006 ADR-113).
+- **PostgreSQL:** transactions, constraints, durable job state, and geographic queries (numeric coordinates with haversine, see SPEC-006 ADR-113).
 - **Gemini adapter:** AI requests, schema validation, timeouts, and usage records.
 - **R2 adapter:** private uploads, authorized downloads, expiring signed URLs.
 - **Email adapter:** Resend with retryable delivery and development mock.
@@ -187,7 +187,7 @@ A job is not the source of truth for financial state. Durable business records m
 
 ## 1. Database principles
 
-- PostgreSQL on Neon, Drizzle ORM. Geographic matching is either PostGIS geometry or numeric coordinates with haversine (open decision, ADR-113).
+- PostgreSQL on Neon, Drizzle ORM. Geographic matching uses numeric coordinates with application-level haversine (ADR-113, resolved).
 - UUID primary keys for business entities.
 - UTC timestamps stored as `timestamptz`; retain IANA timezone context for local schedules.
 - Money stored as integer minor units plus currency code.
@@ -351,21 +351,18 @@ A transition service must validate actor, current state, eligibility, and precon
 
 Payment and payout lifecycles are separate from task lifecycle.
 
-## 8. Geographic data (ADR-113, open)
+## 8. Geographic data (ADR-113, resolved)
 
-Two implementation options are documented; the choice is deferred pending Neon PostGIS verification:
+ADR-113 is resolved in favour of **numeric coordinates**: `numeric(10,7)` latitude/longitude columns with application-level haversine distance and no GiST index. Neon dev-branch verification on 2026-12-04 showed PostgreSQL 18.7 with the PostGIS extension available but not installed, so the already-migrated numeric schema is retained for the Agra MVP. Adopting PostGIS would require `CREATE EXTENSION postgis`, a migration from numeric columns to `geography(Point, 4326)`, and GiST indexes; revisit that once candidate volume outgrows the bounding-box prefilter.
 
-1. **PostGIS geometry:** `geography(Point, 4326)` columns with GiST indexes, distance in meters via geography operations.
-2. **Numeric coordinates:** `numeric(10,7)` latitude/longitude columns (current schema) with application-level haversine distance filtering and no GiST index.
+The helper lives in `src/modules/matching/geo.js`: haversine distance in meters (mean Earth radius 6371008.8 m), an inclusive radius check, and a bounding-box prefilter that can run against the existing `latitude`/`longitude` indexes before the exact distance check.
 
-Both options must preserve the following behavior:
+The resolution preserves the following behavior:
 
 - Public profiles expose approximate service areas only.
 - Exact customer address is revealed only to the selected provider when required for a confirmed appointment.
-- Remote tasks are exempt from distance penalties.
-- Distance is computed with a documented meter unit and index usage is verified before relying on it at scale.
-
-Verify PostGIS availability and current Drizzle integration on the selected database plan before implementation.
+- Remote tasks are exempt from distance penalties; callers skip the geo helper for `remote` tasks.
+- Distance is computed with a documented meter unit, and index usage is verified before relying on it at scale.
 
 ## 9. Migrations and tests
 
@@ -380,7 +377,7 @@ Test:
 - Ledger balance and immutable history.
 - OTP expiry/single use.
 - Unauthorized task transitions.
-- PostGIS distance queries and index usage.
+- Geographic distance helper (haversine) and bounding-box index usage.
 - Migration and restore procedures.
 
 ---
@@ -1035,7 +1032,7 @@ The consultation register contains ADR-001 through ADR-109. The following groupe
 - **ADR-110 (supersedes ADR-003, ADR-007):** Implementation language is JavaScript/JSX (not TypeScript), and the ORM is Drizzle (not Prisma). Newer Next.js major versions are adopted as released; the current baseline is Next.js 16, not 15.
 - **ADR-111 (supersedes ADR-008):** Authentication is a custom email/password session implementation using hashed passwords (`bcryptjs`), `user_sessions`, and TOTP (`otplib`). Auth.js is not part of the baseline.
 - **ADR-112:** Canonical task states are `draft`, `published`, `matching`, `offers_received`, `assigned`, `in_progress`, `completed`, `disputed`, `cancelled`. The earlier `provider_selected` and `completion_submitted` names are retired.
-- **ADR-113:** Geographic matching remains an open decision between (a) PostGIS geometry columns with GiST indexes and (b) numeric latitude/longitude with application-level haversine filtering. Both are documented; implementation choice is deferred pending Neon PostGIS verification.
+- **ADR-113 (resolved 2026-12-04):** Geographic matching uses option (b): `numeric(10,7)` latitude/longitude columns with application-level haversine distance in meters and a bounding-box prefilter, no GiST index. Neon dev-branch verification on 2026-12-04: PostgreSQL 18.7; the PostGIS extension is available in `pg_available_extensions` but is not installed. Installing it would require `CREATE EXTENSION postgis`, migrating the existing numeric columns to `geography(Point, 4326)`, and adding GiST indexes. The Agra MVP keeps the already-migrated numeric schema; revisit PostGIS geometry at scale. Helper: `src/modules/matching/geo.js` (mean Earth radius 6371008.8 m).
 - **ADR-114:** API responses use `{ success, data, meta }` for success and `{ success, error }` for failures, including a `meta.requestId` correlation identifier.
 
 ## 3. Initial matching weights
@@ -1077,7 +1074,7 @@ Hard eligibility is applied before ranking. Remote tasks have no distance penalt
 8. Endpoint payload schemas and generated OpenAPI spec.
 9. Production budget and hosting/service plan.
 10. Applicable privacy, consumer, tax, payment, and cyber-incident obligations.
-11. Geographic matching implementation: PostGIS geometry vs numeric coordinates with haversine (ADR-113), pending Neon PostGIS verification.
+11. Geographic matching implementation: resolved to numeric coordinates with haversine (ADR-113); revisit PostGIS geometry at scale.
 
 Resolve each item before the dependent feature or launch milestone; not every item blocks initial repository setup.
 

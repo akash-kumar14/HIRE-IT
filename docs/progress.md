@@ -2,9 +2,9 @@
 
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
-**Last updated:** 2026-12-03
-**Current focus:** M4.7 — M4 tests
-**Overall status:** Documentation baseline complete; M1, M2, and M3 done; M4 in progress (M4.1–M4.6 done).
+**Last updated:** 2026-12-04
+**Current focus:** M5.2 — Hard eligibility filters
+**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1 done).
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
-| M5 | Matching and offers | Not started | Phases M5.1–M5.8 |
+| M5 | Matching and offers | In progress | M5.1 done (ADR-113 resolved, geo helper + tests); phases M5.2–M5.8 remaining |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
@@ -81,7 +81,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M4.7 M4 tests
 
 ### M5 — Matching and offers
-- [ ] M5.1 Resolve ADR-113 and implement geo helper
+- [x] M5.1 Resolve ADR-113 and implement geo helper
 - [ ] M5.2 Hard eligibility filters
 - [ ] M5.3 Ranking v1 with score breakdown
 - [ ] M5.4 Match runs/candidates and batched notifications
@@ -132,11 +132,11 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 ## Current blockers
 
 - `npm audit` reports 0 production vulnerabilities; 4 moderate dev-only advisories (espresso via `drizzle-kit` / `@esbuild-kit` loader).
-- ADR-113 geographic matching choice open (PostGIS vs numeric + haversine).
+- ADR-113 resolved to numeric coordinates + application-level haversine; revisit PostGIS geometry at scale.
 - `admin.test.js` assumes no pre-existing admin profile; park and restore the local super admin around full integration runs.
 - API spec has no service-area endpoint payload schemas; M3.6 endpoints are documented in the M3.6 work log and OpenAPI remains an outstanding item.
 - ADR-115 defines M3 expiry gating for availability writes; M5 hard filters remain responsible for task-specific eligibility.
-- Vendor checks pending: Vercel plan, Neon PostGIS availability, Gemini terms/quotas, R2, Resend, Sentry.
+- Vendor checks pending: Vercel plan, Gemini terms/quotas, R2, Resend, Sentry. Neon verification done 2026-12-04: PostgreSQL 18.7, PostGIS available but not installed.
 - Integration suite takes about seven to eight minutes against the Neon dev branch; use a 600s command timeout.
 
 ## Test status
@@ -368,10 +368,22 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-03 | `npm test` (M3.9 merge) | Pass | 34 unit test files, 229 tests (M4.5/M4.6 + M3.9 combined) |
 | 2026-12-03 | `npx vitest run --config vitest.integration.config.js tests/integration/application-review.test.js` (M3.9 merge) | Pass | 3 tests |
 | 2026-12-03 | `npm run build` (M3.9 merge) | Pass | `/admin/applications/[id]` and interpret routes compile |
+| 2026-12-04 | Neon PostGIS probe (M5.1) | Pass | PostgreSQL 18.7; `postgis` present in `pg_available_extensions` but `installed_version` is null |
+| 2026-12-04 | `npx vitest run tests/unit/geo.test.js` (M5.1) | Pass | 16 geo helper tests |
+| 2026-12-04 | `npm run lint` (M5.1) | Pass | 0 errors, 0 warnings |
+| 2026-12-04 | `npm test` (M5.1) | Pass | 2 unit test files, 38 tests |
+| 2026-12-04 | `npm run build` (M5.1) | Pass | Production build succeeds; no route changes |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-04 — M5.1 — Resolve ADR-113 and implement geo helper
+
+- Changed: created `feat/m5.1-geo-helper` from `main`. Verified the Neon dev branch: PostgreSQL 18.7, `postgis` listed in `pg_available_extensions` with `installed_version` null. Resolved ADR-113 to option (b), numeric `numeric(10,7)` latitude/longitude plus application-level haversine with a bounding-box prefilter, retaining the existing schema. Added `src/modules/matching/geo.js` with `normalizeCoordinate`, `haversineDistanceMeters` (mean Earth radius 6371008.8 m, meter unit), `isWithinRadius`, `boundingBoxForRadius` (pole and antimeridian handling), `isWithinBoundingBox`, and `matchServiceArea`, plus `GeoInputError` (`INVALID_GEO_INPUT`, 422). Updated ADR-113 and outstanding item 11 in `docs/06-architecture-decision-register.md`, section 8 and the test list in `docs/02-database-design.md`, the geographic bullets in `docs/01-architecture-specification.md`, and mirrored all of it into `docs/ai_service_marketplace_complete_documentation.md`. Added `tests/unit/geo.test.js`. No schema, migration, or route changes.
+- Tests: Neon probe pass; geo unit pass (16 tests); `npm run lint` pass; `npm test` pass (2 files / 38 tests); `npm run build` pass.
+- Blockers: none. Remote-task exemption and index-usage verification at scale are caller responsibilities (M5.2/M5.3); PostGIS remains a future option if candidate volume outgrows the bbox prefilter.
+- Next step: M5.2 — hard eligibility filters (approval, skills, qualification, service area).
 
 ### 2026-12-03 — M3.9 — Merge origin/main (M4.5/M4.6)
 
