@@ -18,9 +18,18 @@ import {
 import {
   PUT as putWeeklyAvailability,
 } from "@/app/api/v1/providers/me/availability/weekly/route.js";
+import {
+  POST as createAvailabilityException,
+} from "@/app/api/v1/providers/me/availability/exceptions/route.js";
+import {
+  DELETE as deleteAvailabilityException,
+} from "@/app/api/v1/providers/me/availability/exceptions/[id]/route.js";
 import { POST as register } from "@/app/api/v1/auth/register/route.js";
 import { getDb } from "@/lib/db/client.js";
-import { providerAvailability } from "@/lib/db/schema/bookings.js";
+import {
+  availabilityExceptions,
+  providerAvailability,
+} from "@/lib/db/schema/bookings.js";
 import { providerProfiles, providerServiceAreas } from "@/lib/db/schema/providers.js";
 import { users } from "@/lib/db/schema/users.js";
 import { SESSION_COOKIE_NAME } from "@/modules/auth/session-cookie.js";
@@ -128,6 +137,14 @@ describe.skipIf(!databaseUrl)("provider service areas and availability endpoints
 
   afterAll(async () => {
     if (createdProfileIds.length > 0) {
+      await getDb()
+        .delete(availabilityExceptions)
+        .where(
+          inArray(
+            availabilityExceptions.providerProfileId,
+            createdProfileIds,
+          ),
+        );
       await getDb()
         .delete(providerAvailability)
         .where(inArray(providerAvailability.providerProfileId, createdProfileIds));
@@ -337,5 +354,102 @@ describe.skipIf(!databaseUrl)("provider service areas and availability endpoints
     );
 
     expect(unapprovedSchedule.status).toBe(403);
+  });
+
+  it("creates, reads, and deletes availability exceptions with ownership checks", async () => {
+    const exceptionBody = {
+      startsAt: "2099-01-05T09:00:00.000Z",
+      endsAt: "2099-01-05T17:00:00.000Z",
+      reason: "Holiday",
+    };
+    const created = await createAvailabilityException(
+      apiRequest(
+        "http://localhost/api/v1/providers/me/availability/exceptions",
+        {
+          method: "POST",
+          token: approved.token,
+          body: exceptionBody,
+        },
+      ),
+    );
+    const createdPayload = await created.json();
+
+    expect(created.status).toBe(201);
+    expect(createdPayload.data).toMatchObject({
+      startsAt: exceptionBody.startsAt,
+      endsAt: exceptionBody.endsAt,
+      isAvailable: false,
+      reason: "Holiday",
+    });
+
+    const current = await getAvailability(
+      apiRequest("http://localhost/api/v1/providers/me/availability", {
+        token: approved.token,
+      }),
+    );
+    const currentPayload = await current.json();
+
+    expect(current.status).toBe(200);
+    expect(currentPayload.data.exceptions).toHaveLength(1);
+    expect(currentPayload.data.exceptions[0].id).toBe(createdPayload.data.id);
+
+    const foreign = await deleteAvailabilityException(
+      apiRequest(
+        `http://localhost/api/v1/providers/me/availability/exceptions/${createdPayload.data.id}`,
+        { method: "DELETE", token: otherApproved.token },
+      ),
+      { params: Promise.resolve({ id: createdPayload.data.id }) },
+    );
+
+    expect(foreign.status).toBe(404);
+    expect((await foreign.json()).error.code).toBe(
+      "AVAILABILITY_EXCEPTION_NOT_FOUND",
+    );
+
+    const deleted = await deleteAvailabilityException(
+      apiRequest(
+        `http://localhost/api/v1/providers/me/availability/exceptions/${createdPayload.data.id}`,
+        { method: "DELETE", token: approved.token },
+      ),
+      { params: Promise.resolve({ id: createdPayload.data.id }) },
+    );
+
+    expect(deleted.status).toBe(200);
+    expect((await deleted.json()).data.id).toBe(createdPayload.data.id);
+
+    const empty = await getAvailability(
+      apiRequest("http://localhost/api/v1/providers/me/availability", {
+        token: approved.token,
+      }),
+    );
+    expect((await empty.json()).data.exceptions).toEqual([]);
+
+    const invalid = await createAvailabilityException(
+      apiRequest(
+        "http://localhost/api/v1/providers/me/availability/exceptions",
+        {
+          method: "POST",
+          token: approved.token,
+          body: { ...exceptionBody, endsAt: exceptionBody.startsAt },
+        },
+      ),
+    );
+
+    expect(invalid.status).toBe(422);
+    expect((await invalid.json()).error.code).toBe("VALIDATION_ERROR");
+
+    const unapproved = await createAvailabilityException(
+      apiRequest(
+        "http://localhost/api/v1/providers/me/availability/exceptions",
+        {
+          method: "POST",
+          token: pending.token,
+          body: exceptionBody,
+        },
+      ),
+    );
+
+    expect(unapproved.status).toBe(403);
+    expect((await unapproved.json()).error.code).toBe("PROVIDER_NOT_APPROVED");
   });
 });

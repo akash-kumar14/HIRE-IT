@@ -10,7 +10,7 @@ import {
   findProviderProfileByUserId,
 } from "@/modules/providers/provider-applications.service.js";
 import { assertNoExpiredQualifications } from "@/modules/providers/qualification.service.js";
-import { providerAvailability } from "@/lib/db/schema/bookings.js";
+import { providerAvailability, availabilityExceptions } from "@/lib/db/schema/bookings.js";
 
 export class ServiceAreaNotFoundError extends Error {
   constructor(message = "Service area not found.") {
@@ -27,6 +27,15 @@ export class ProviderNotApprovedError extends Error {
     this.name = "ProviderNotApprovedError";
     this.code = "PROVIDER_NOT_APPROVED";
     this.status = 403;
+  }
+}
+
+export class AvailabilityExceptionNotFoundError extends Error {
+  constructor(message = "Availability exception not found.") {
+    super(message);
+    this.name = "AvailabilityExceptionNotFoundError";
+    this.code = "AVAILABILITY_EXCEPTION_NOT_FOUND";
+    this.status = 404;
   }
 }
 
@@ -54,10 +63,23 @@ export function toWeeklySlot(slot) {
   };
 }
 
-export function toOwnAvailability(profile, slots) {
+export function toOwnAvailability(profile, slots, exceptions = []) {
   return {
     isAvailable: profile.isAvailable,
     weeklySlots: slots.map(toWeeklySlot),
+    exceptions: exceptions.map(toAvailabilityException),
+  };
+}
+
+export function toAvailabilityException(exception) {
+  return {
+    id: exception.id,
+    startsAt: exception.startsAt,
+    endsAt: exception.endsAt,
+    isAvailable: exception.isAvailable,
+    reason: exception.reason,
+    createdAt: exception.createdAt,
+    updatedAt: exception.updatedAt,
   };
 }
 
@@ -154,8 +176,13 @@ export async function getOwnAvailability(user, options = {}) {
     .from(providerAvailability)
     .where(eq(providerAvailability.providerProfileId, profile.id))
     .orderBy(asc(providerAvailability.dayOfWeek), asc(providerAvailability.startTime));
+  const exceptions = await database
+    .select()
+    .from(availabilityExceptions)
+    .where(eq(availabilityExceptions.providerProfileId, profile.id))
+    .orderBy(asc(availabilityExceptions.startsAt));
 
-  return toOwnAvailability(profile, slots);
+  return toOwnAvailability(profile, slots, exceptions);
 }
 
 async function assertQualificationsCurrent(profile, database, now) {
@@ -213,4 +240,51 @@ export async function replaceWeeklyAvailability(user, input, options = {}) {
   });
 
   return { weeklySlots: slots.map(toWeeklySlot) };
+}
+
+export async function createOwnAvailabilityException(user, input, options = {}) {
+  const { database = getDb(), now = new Date() } = options;
+  const profile = await requireOwnProfile(user, database);
+
+  requireApproved(profile);
+
+  if (input.isAvailable) {
+    await assertQualificationsCurrent(profile, database, now);
+  }
+
+  const [created] = await database
+    .insert(availabilityExceptions)
+    .values({
+      providerProfileId: profile.id,
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+
+  return toAvailabilityException(created);
+}
+
+export async function deleteOwnAvailabilityException(
+  user,
+  exceptionId,
+  options = {},
+) {
+  const { database = getDb() } = options;
+  const profile = await requireOwnProfile(user, database);
+  const [deleted] = await database
+    .delete(availabilityExceptions)
+    .where(
+      and(
+        eq(availabilityExceptions.id, exceptionId),
+        eq(availabilityExceptions.providerProfileId, profile.id),
+      ),
+    )
+    .returning();
+
+  if (!deleted) {
+    throw new AvailabilityExceptionNotFoundError();
+  }
+
+  return toAvailabilityException(deleted);
 }
