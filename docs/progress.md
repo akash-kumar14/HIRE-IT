@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-05
-**Current focus:** M5.8 — M5 tests (eligibility, remote, concurrency, ranking trace)
-**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.7 done).
+**Current focus:** M6.1 — Weekly availability and exceptions
+**Overall status:** Documentation baseline complete; M1–M5 done; M6 not started.
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
-| M5 | Matching and offers | In progress | M5.1–M5.7 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw; accept/decline with atomic assignment and idempotency; rematch + match trace for the customer-control path); M5.8 remaining |
+| M5 | Matching and offers | Done | M5.1–M5.8 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw; accept/decline with atomic assignment and idempotency; rematch + match trace; M5 integration acceptance tests) |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
@@ -88,7 +88,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M5.5 Offers create/list/read/update/withdraw
 - [x] M5.6 Accept/decline with atomic assignment and idempotency
 - [x] M5.7 Rematch and no-offer path
-- [ ] M5.8 M5 tests (eligibility, remote, concurrency, ranking trace)
+- [x] M5.8 M5 tests (eligibility, remote, concurrency, ranking trace)
 
 ### M6 — Scheduling and communication
 - [ ] M6.1 Weekly availability and exceptions
@@ -397,10 +397,21 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-05 | `npm run lint` (M5.7) | Pass | 0 errors, 0 warnings |
 | 2026-12-05 | `npm test` (M5.7) | Pass | 41 unit test files, 344 tests |
 | 2026-12-05 | `npm run build` (M5.7) | Pass | Production build succeeds; adds `/api/v1/tasks/[id]/matches` and `/api/v1/tasks/[id]/rematch` |
+| 2026-12-05 | `npx vitest run --config vitest.integration.config.js tests/integration/matching.test.js` (M5.8) | Pass | 3 DB-backed acceptance tests: eligibility exclusion, remote exemption, persisted ranking trace, concurrent acceptance (56s) |
+| 2026-12-05 | `npm run lint` (M5.8) | Pass | 0 errors, 0 warnings |
+| 2026-12-05 | `npm test` (M5.8) | Pass | 41 unit test files, 344 tests |
+| 2026-12-05 | `npm run build` (M5.8) | Pass | Production build succeeds; no app-code changes |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-05 — M5.8 — M5 acceptance tests
+
+- Changed: created `feat/m5.8-m5-tests` from `feat/m5.7-rematch-no-offer`. Added `tests/integration/matching.test.js`, a DB-backed suite seeded with one unique category/skill, seven provider profiles, one on-site task with a qualification requirement, one remote task, and one concurrency task with two submitted offers. It verifies (1) on-site eligibility exclusion for out-of-area, missing-skill, and expired-qualification providers, with pending providers never loaded, plus remote eligibility and null distance for no-area/out-of-area providers; (2) `createMatchRunForTask` + `getTaskMatches` persistence with ordered ranks, full score breakdowns, and remote location credit; (3) two concurrent `acceptOffer` calls resolve to exactly one winner, one active assignment, one accepted offer, one declined offer, and an `assigned` task, accepting any of the timing-dependent conflict codes (`TASK_ALREADY_ASSIGNED`, `INVALID_STATE_TRANSITION`, `OFFER_NOT_ACCEPTABLE`). Cleanup removes idempotency records, assignments, offers, match data, audits, task children, tasks, provider data, catalog rows, and users. No app-code, schema, migration, spec, or ADR changes.
+- Tests: `npx vitest run --config vitest.integration.config.js tests/integration/matching.test.js` pass (3 tests, ~56s); `npm run lint` pass; `npm test` pass (41 files / 344 tests); `npm run build` pass.
+- Blockers: the full integration suite was not run this phase, only the new matching file; CI still skips DB-backed tests when `DATABASE_URL` is absent. The concurrency assertion allows several valid conflict codes because the loser may observe `assigned`, `declined`, or the unique-assignment conflict depending on scheduling. Integration fixtures use direct inserts (not auth routes) and best-effort cleanup; full-suite ordering assumptions remain unchanged.
+- Next step: M6.1 — weekly availability and exceptions.
 
 ### 2026-12-05 — M5.7 — Rematch and no-offer customer-control path
 
