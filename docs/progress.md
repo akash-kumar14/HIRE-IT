@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-05
-**Current focus:** M5.5 — Offers create/list/read/update/withdraw
-**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.4 done).
+**Current focus:** M5.6 — Accept/decline with atomic assignment and idempotency
+**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.5 done).
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
-| M5 | Matching and offers | In progress | M5.1–M5.4 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job); phases M5.5–M5.8 remaining |
+| M5 | Matching and offers | In progress | M5.1–M5.5 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw with authorization); phases M5.6–M5.8 remaining |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
@@ -85,7 +85,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M5.2 Hard eligibility filters
 - [x] M5.3 Ranking v1 with score breakdown
 - [x] M5.4 Match runs/candidates and batched notifications
-- [ ] M5.5 Offers create/list/read/update/withdraw
+- [x] M5.5 Offers create/list/read/update/withdraw
 - [ ] M5.6 Accept/decline with atomic assignment and idempotency
 - [ ] M5.7 Rematch and no-offer path
 - [ ] M5.8 M5 tests (eligibility, remote, concurrency, ranking trace)
@@ -385,10 +385,21 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-05 | `npm run lint` (M5.4) | Pass | 0 errors, 0 warnings |
 | 2026-12-05 | `npm test` (M5.4) | Pass | 38 unit test files, 288 tests (one bcrypt password-test timeout under load passed on rerun and in isolation) |
 | 2026-12-05 | `npm run build` (M5.4) | Pass | Production build succeeds; no route changes |
+| 2026-12-05 | `npx vitest run tests/unit/offers.test.js` (M5.5) | Pass | 26 offer validation + service tests |
+| 2026-12-05 | `npm run lint` (M5.5) | Pass | 0 errors, 0 warnings |
+| 2026-12-05 | `npm test` (M5.5) | Pass | 39 unit test files, 314 tests (first run hit the known bcrypt password-test load timeout; rerun all green) |
+| 2026-12-05 | `npm run build` (M5.5) | Pass | Production build succeeds; adds `/api/v1/tasks/[id]/offers`, `/api/v1/offers/[id]`, `/api/v1/offers/[id]/withdraw` |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-05 — M5.5 — Offers create/list/read/update/withdraw
+
+- Changed: created `feat/m5.5-offers` from `feat/m5.4-match-runs`. Added `src/modules/offers/offers.validation.js` (`validateOfferCreate`/`validateOfferUpdate`: positive integer minor units, INR-only, trimmed/optional message, ISO `validUntil`, plain-object `terms`) and `src/modules/offers/offers.service.js` (`createOffer`, `listTaskOffers`, `getOffer`, `updateOffer`, `withdrawOffer`). Creation requires an approved provider profile, rejects offering on one's own task, requires the task in `matching`/`offers_received`, blocks a second `submitted` offer per provider (pre-check plus unique-index mapping), transitions `matching → offers_received`, audits via new `AUDIT_ACTIONS.TASK_OFFERS_RECEIVED`, and marks the provider's `match_candidates` rows `offered`. Listing is customer-owner only; single reads allow the task customer or the owning provider; updates/withdraw are provider-owner only and limited to `submitted` offers (withdraw is idempotent for already-withdrawn offers). Added routes `src/app/api/v1/tasks/[id]/offers/route.js` (GET/POST), `src/app/api/v1/offers/[id]/route.js` (GET/PATCH), `src/app/api/v1/offers/[id]/withdraw/route.js` (POST). Added `tests/unit/offers.test.js`. No schema, migration, spec, or ADR changes.
+- Tests: `npx vitest run tests/unit/offers.test.js` pass (26 tests); `npm run lint` pass; `npm test` pass (39 files / 314 tests); `npm run build` pass.
+- Blockers: offer creation checks approved provider status and open task state but not full M5.2 eligibility / match-candidate membership (acceptance-time validation is M5.6). No notification is emitted when an offer arrives yet (deferred to M6.5 notifications). Withdrawing the last submitted offer does not revert the task state (M5.7 no-offer path). No integration test added (needs a disposable database).
+- Next step: M5.6 — accept/decline with transactional assignment, idempotency, and concurrency safety.
 
 ### 2026-12-05 — M5.4 — Match runs/candidates and batched notifications
 
