@@ -19,6 +19,7 @@ export const AUDIT_ACTIONS = Object.freeze({
   DELETION_REQUEST_CREATED: "account.deletion_request.created",
   TASK_PUBLISH: "task.publish",
   TASK_CANCEL: "task.cancel",
+  TASK_MATCHING: "task.matching",
 });
 
 export async function recordAuditEvent(input, options = {}) {
