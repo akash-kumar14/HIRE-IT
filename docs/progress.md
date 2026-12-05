@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-05
-**Current focus:** M5.3 — Ranking v1 with score breakdown
-**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.2 done).
+**Current focus:** M5.4 — Match runs/candidates and batched notifications
+**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.3 done).
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
-| M5 | Matching and offers | In progress | M5.1–M5.2 done (ADR-113 geo helper; hard eligibility filters); phases M5.3–M5.8 remaining |
+| M5 | Matching and offers | In progress | M5.1–M5.3 done (ADR-113 geo helper; hard eligibility filters; ranking v1); phases M5.4–M5.8 remaining |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
@@ -83,7 +83,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 ### M5 — Matching and offers
 - [x] M5.1 Resolve ADR-113 and implement geo helper
 - [x] M5.2 Hard eligibility filters
-- [ ] M5.3 Ranking v1 with score breakdown
+- [x] M5.3 Ranking v1 with score breakdown
 - [ ] M5.4 Match runs/candidates and batched notifications
 - [ ] M5.5 Offers create/list/read/update/withdraw
 - [ ] M5.6 Accept/decline with atomic assignment and idempotency
@@ -377,10 +377,21 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-05 | `npm run lint` (M5.2) | Pass | 0 errors, 0 warnings |
 | 2026-12-05 | `npm test` (M5.2) | Pass | 36 unit test files, 263 tests |
 | 2026-12-05 | `npm run build` (M5.2) | Pass | Production build succeeds; no route changes |
+| 2026-12-05 | `npx vitest run tests/unit/ranking.test.js tests/unit/eligibility.test.js` (M5.3) | Pass | 17 ranking + 16 eligibility tests |
+| 2026-12-05 | `npm run lint` (M5.3) | Pass | 0 errors, 0 warnings |
+| 2026-12-05 | `npm test` (M5.3) | Pass | 37 unit test files, 280 tests |
+| 2026-12-05 | `npm run build` (M5.3) | Pass | Production build succeeds; no route changes |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-05 — M5.3 — Ranking v1 with score breakdown
+
+- Changed: created `feat/m5.3-ranking-v1` from `feat/m5.2-eligibility-filters`. Added `src/modules/matching/ranking.js` with `RANKING_ALGORITHM_VERSION = "v1"`, `DEFAULT_RANKING_WEIGHTS` (skill 35%, relevant experience 20%, availability 15%, budget compatibility 15%, ratings/completed work 10%, location 5%), `resolveWeights` (validates non-negative weights summing to 1, `INVALID_RANKING_WEIGHTS`), component scorers, `scoreCandidate` (0–100 score plus weighted per-component breakdown with raw/weighted/detail), and `rankCandidates` (score-descending, deterministic provider-id tie-break, assigns rank). Reputation uses Bayesian smoothing toward a prior so new providers are not penalized for lacking reviews; remote tasks receive full location credit. Added `src/modules/matching/ranking.service.js` `rankEligibleProvidersForTask`, which loads the task, reuses M5.2 eligibility, then assembles skill/experience, availability, published-review, completed-assignment, and historical-amount features to return `{ taskId, mode, algorithmVersion, weights, ranked }`. Extended the M5.2 eligibility result with `serviceAreaRadiusMeters` so location scoring can use the covering area. Added `tests/unit/ranking.test.js`. No schema, migration, route, spec, or ADR changes.
+- Tests: `npx vitest run tests/unit/ranking.test.js tests/unit/eligibility.test.js` pass (33 tests); `npm run lint` pass; `npm test` pass (37 files / 280 tests); `npm run build` pass.
+- Blockers: ranking reads completed `task_assignments` and published `reviews` directly; no dedicated provider metrics rollup yet (fine at pilot scale). Availability scoring uses the `isAvailable` toggle plus active weekly-slot count, not scheduled-window matching (deferred to M6 scheduling). No integration test added this phase (needs a disposable database).
+- Next step: M5.4 — match runs/candidates persistence and batched notification job.
 
 ### 2026-12-05 — M5.2 — Hard eligibility filters
 

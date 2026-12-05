@@ -116,7 +116,12 @@ function evaluateQualifications(requirements, verifications, now) {
 
 function evaluateServiceArea(mode, location, serviceAreas) {
   if (mode === "remote" || !location) {
-    return { reasons: [], distanceMeters: null, serviceAreaId: null };
+    return {
+      reasons: [],
+      distanceMeters: null,
+      serviceAreaId: null,
+      serviceAreaRadiusMeters: null,
+    };
   }
 
   if (serviceAreas.length === 0) {
@@ -129,6 +134,7 @@ function evaluateServiceArea(mode, location, serviceAreas) {
       ],
       distanceMeters: null,
       serviceAreaId: null,
+      serviceAreaRadiusMeters: null,
     };
   }
 
@@ -150,6 +156,7 @@ function evaluateServiceArea(mode, location, serviceAreas) {
         reasons: [],
         distanceMeters: match.distanceMeters,
         serviceAreaId: area.id ?? null,
+        serviceAreaRadiusMeters: match.radiusMeters,
       };
     }
   }
@@ -165,6 +172,7 @@ function evaluateServiceArea(mode, location, serviceAreas) {
     ],
     distanceMeters: nearest.distanceMeters,
     serviceAreaId: null,
+    serviceAreaRadiusMeters: null,
   };
 }
 
@@ -213,5 +221,6 @@ export function evaluateProviderEligibility({
     reasons,
     distanceMeters: serviceArea.distanceMeters,
     serviceAreaId: serviceArea.serviceAreaId,
+    serviceAreaRadiusMeters: serviceArea.serviceAreaRadiusMeters,
   };
 }
