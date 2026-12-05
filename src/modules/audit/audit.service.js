@@ -21,6 +21,8 @@ export const AUDIT_ACTIONS = Object.freeze({
   TASK_CANCEL: "task.cancel",
   TASK_MATCHING: "task.matching",
   TASK_OFFERS_RECEIVED: "task.offers_received",
+  TASK_ASSIGNED: "task.assigned",
+  OFFER_DECLINED: "offer.declined",
 });
 
 export async function recordAuditEvent(input, options = {}) {
