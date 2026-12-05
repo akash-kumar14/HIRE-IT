@@ -2,9 +2,9 @@
 
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
-**Last updated:** 2026-12-04
-**Current focus:** M5.2 — Hard eligibility filters
-**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1 done).
+**Last updated:** 2026-12-05
+**Current focus:** M5.3 — Ranking v1 with score breakdown
+**Overall status:** Documentation baseline complete; M1–M4 done; M5 in progress (M5.1–M5.2 done).
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M2 | Authentication and authorization | Done | M2.1–M2.13 done; admin MFA enforced in UI |
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
-| M5 | Matching and offers | In progress | M5.1 done (ADR-113 resolved, geo helper + tests); phases M5.2–M5.8 remaining |
+| M5 | Matching and offers | In progress | M5.1–M5.2 done (ADR-113 geo helper; hard eligibility filters); phases M5.3–M5.8 remaining |
 | M6 | Scheduling and communication | Not started | Phases M6.1–M6.6 |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
@@ -82,7 +82,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 
 ### M5 — Matching and offers
 - [x] M5.1 Resolve ADR-113 and implement geo helper
-- [ ] M5.2 Hard eligibility filters
+- [x] M5.2 Hard eligibility filters
 - [ ] M5.3 Ranking v1 with score breakdown
 - [ ] M5.4 Match runs/candidates and batched notifications
 - [ ] M5.5 Offers create/list/read/update/withdraw
@@ -373,10 +373,21 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-04 | `npm run lint` (M5.1) | Pass | 0 errors, 0 warnings |
 | 2026-12-04 | `npm test` (M5.1) | Pass | 2 unit test files, 38 tests |
 | 2026-12-04 | `npm run build` (M5.1) | Pass | Production build succeeds; no route changes |
+| 2026-12-05 | `npx vitest run tests/unit/eligibility.test.js` (M5.2) | Pass | 16 eligibility tests |
+| 2026-12-05 | `npm run lint` (M5.2) | Pass | 0 errors, 0 warnings |
+| 2026-12-05 | `npm test` (M5.2) | Pass | 36 unit test files, 263 tests |
+| 2026-12-05 | `npm run build` (M5.2) | Pass | Production build succeeds; no route changes |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-05 — M5.2 — Hard eligibility filters
+
+- Changed: created `feat/m5.2-eligibility-filters` from `feat/m5.1-geo-helper`. Added `src/modules/matching/eligibility.js` with `evaluateProviderEligibility` and `ELIGIBILITY_REASON`: approval status, required skills (task primary skill plus required `skill` task requirements), required qualifications (task `qualification` requirements satisfied by an approved, unexpired provider verification via `effectiveVerificationStatus`), and service-area coverage for on-site tasks (via `matchServiceArea`). Remote tasks and on-site tasks without a service location skip geo filtering; optional requirements are ignored; every failing reason is collected. Added `src/modules/matching/eligibility.service.js` `findEligibleProvidersForTask`, which loads the task (reusing `TaskNotFoundError`), its requirements and primary `service` location, approved provider profiles, and related skills/verifications/service areas, returning `{ taskId, mode, evaluated, eligible, excluded }`. Added `tests/unit/eligibility.test.js`. No schema, migration, route, spec, or ADR changes.
+- Tests: `npx vitest run tests/unit/eligibility.test.js` pass (16 tests); `npm run lint` pass; `npm test` pass (36 files / 263 tests); `npm run build` pass.
+- Blockers: candidate prefiltering is done in application code (all approved providers plus related rows) rather than SQL skill/bbox predicates — acceptable at Agra pilot scale; revisit when M5.4 persists match candidates. No integration test added this phase (would need a disposable database).
+- Next step: M5.3 — ranking v1 with stored weights and per-candidate score breakdown.
 
 ### 2026-12-04 — M5.1 — Resolve ADR-113 and implement geo helper
 
