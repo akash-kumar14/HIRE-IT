@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-05
-**Current focus:** M6.2 — Booking create/cancel with DB conflict constraint
-**Overall status:** Documentation baseline complete; M1–M5 done; M6 in progress (M6.1 done).
+**Current focus:** M6.3 — Conversations and messages with participant authorization
+**Overall status:** Documentation baseline complete; M1–M5 done; M6 in progress (M6.1–M6.2 done).
 
 ## Milestones
 
@@ -15,7 +15,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
 | M5 | Matching and offers | Done | M5.1–M5.8 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw; accept/decline with atomic assignment and idempotency; rematch + match trace; M5 integration acceptance tests) |
-| M6 | Scheduling and communication | In progress | M6.1 done (weekly availability preserved, availability exceptions create/delete, toggle preserves bookings); M6.2–M6.6 remaining |
+| M6 | Scheduling and communication | In progress | M6.1–M6.2 done (weekly availability/exceptions; booking create/read/cancel with UTC storage, availability checks, and DB overlap exclusion); M6.3–M6.6 remaining |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
 | M9 | Operational readiness | Not started | Phases M9.1–M9.6 |
@@ -92,7 +92,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 
 ### M6 — Scheduling and communication
 - [x] M6.1 Weekly availability and exceptions
-- [ ] M6.2 Booking create/cancel with DB conflict constraint
+- [x] M6.2 Booking create/cancel with DB conflict constraint
 - [ ] M6.3 Conversations and messages with participant authorization
 - [ ] M6.4 Attachments via R2 with validation
 - [ ] M6.5 Notifications and Resend email jobs
@@ -136,6 +136,8 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - `admin.test.js` assumes no pre-existing admin profile; park and restore the local super admin around full integration runs.
 - API spec has no service-area endpoint payload schemas; M3.6 endpoints are documented in the M3.6 work log and OpenAPI remains an outstanding item.
 - ADR-115 defines M3 expiry gating for availability writes; M5 hard filters remain responsible for task-specific eligibility.
+- M6.2 bookings must fall within one local day and inside the provider's weekly schedule (or a covering available exception); multi-day appointments are not supported yet.
+- Booking creation leaves `address_revealed_at` unset, so precise task addresses remain private until a later reveal workflow; bookings also do not change task status or enqueue notifications/email yet.
 - Vendor checks pending: Vercel plan, Gemini terms/quotas, R2, Resend, Sentry. Neon verification done 2026-12-04: PostgreSQL 18.7, PostGIS available but not installed.
 - Integration suite takes about seven to eight minutes against the Neon dev branch; use a 600s command timeout.
 
@@ -406,10 +408,24 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-05 | `npm run lint` (M6.1) | Pass | 0 errors, 0 warnings |
 | 2026-12-05 | `npm test` (M6.1) | Pass | 41 unit test files, 347 tests (hit the known bcrypt password-test load timeout twice; passed in isolation and on the final full rerun) |
 | 2026-12-05 | `npm run build` (M6.1) | Pass | Production build succeeds; adds `/api/v1/providers/me/availability/exceptions` and `/api/v1/providers/me/availability/exceptions/[id]` |
+| 2026-12-05 | `npm test -- tests/unit/booking-availability.test.js tests/unit/bookings.test.js` (M6.2) | Pass | 35 availability, validation, create/read/cancel, authorization, and DB-error mapping tests |
+| 2026-12-05 | `npm run test:integration -- tests/integration/bookings.test.js` (M6.2) | Pass | 3 DB-backed tests: overlap rejected, non-overlap accepted, active duplicate rejected, provider read/cancel/rebook, concurrent overlap single winner (44s) |
+| 2026-12-05 | `npm run lint` (M6.2) | Pass | 0 errors, 0 warnings |
+| 2026-12-05 | `npm test` (M6.2, first run) | Fail | Known bcrypt password-test load timeout only; all 380 other tests passed |
+| 2026-12-05 | `npx vitest run tests/unit/password.test.js` (M6.2) | Pass | Known flake passes in isolation |
+| 2026-12-05 | `npm test` (M6.2, full rerun) | Pass | 43 unit test files, 382 tests |
+| 2026-12-05 | `npm run build` (M6.2) | Pass | Production build succeeds; adds `/api/v1/tasks/[id]/booking` and `/api/v1/bookings/[id]/cancel` |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-05 — M6.2 — Booking create/cancel with DB conflict constraint
+
+- Changed: created `feat/m6.2-booking` from `feat/m6.1-availability`. Added `src/modules/bookings/booking-availability.js` (`evaluateBookingWindow`: provider toggle check, unavailable exceptions override weekly slots, fully covering available exceptions override the schedule, each weekly slot evaluated in its own timezone, same-local-day enforcement), `bookings.validation.js` (explicit-offset ISO start/end, IANA timezone, ordered window, optional notes ≤1000), and `bookings.service.js` (`createBookingForTask`, `getTaskBooking`, `cancelBooking`). Creation requires the verified customer owner, `assigned` task, active assignment, approved/available provider, no active booking for the task, an available window, and stores UTC `Date` values plus the display timezone; the insert relies on the existing `bookings_no_overlap` exclusion constraint and `bookings_one_active_per_task_unique` index, mapping `23P01` to `BOOKING_CONFLICT` and `23505` to `BOOKING_EXISTS`. Reads allow the task customer or assigned provider. Cancellation allows either participant, is idempotent for `cancelled`, and rejects `completed`; both actions audit through new `BOOKING_CREATED` / `BOOKING_CANCELLED` actions. Added routes `src/app/api/v1/tasks/[id]/booking/route.js` (GET/POST) and `src/app/api/v1/bookings/[id]/cancel/route.js` (POST), plus `tests/unit/booking-availability.test.js`, `tests/unit/bookings.test.js`, and `tests/integration/bookings.test.js`. No schema, migration, spec, or ADR changes.
+- Tests: `npm test -- tests/unit/booking-availability.test.js tests/unit/bookings.test.js` pass (35 tests); `npm run test:integration -- tests/integration/bookings.test.js` pass (3 tests, ~44s); `npm run lint` pass; `npm test` pass on full rerun (43 files / 382 tests; first run hit only the known bcrypt timeout and the isolated password file passed); `npm run build` pass.
+- Blockers: booking windows must be within one local day and inside a weekly slot (or a fully covering available exception), so multi-day appointments are unsupported; unavailable exceptions block overlapping windows but exception precedence is not otherwise reconciled. Booking creation does not set `address_revealed_at`, change task status, or enqueue notifications/email. `bookings_no_overlap` is enforced only for `confirmed`/`in_progress`, matching the migration; cancelled bookings free the slot. Full integration suite was not rerun, only the new bookings file.
+- Next step: M6.3 — conversations and messages with participant authorization.
 
 ### 2026-12-05 — M6.1 — Weekly availability and exceptions
 
