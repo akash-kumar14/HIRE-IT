@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { notifications } from "@/lib/db/schema/messaging.js";
 import { auditLogs } from "@/lib/db/schema/users.js";
 import { providerProfiles } from "@/lib/db/schema/providers.js";
 import {
@@ -261,6 +262,19 @@ describe("createOffer", () => {
     expect(audit[0].action).toBe(AUDIT_ACTIONS.TASK_OFFERS_RECEIVED);
     expect(audit[0].metadata.offerId).toBe(insertedOffers[0].id);
     expect(audit[0].metadata.toStatus).toBe("offers_received");
+
+    const notification = inserted.get(notifications);
+    expect(notification).toHaveLength(1);
+    expect(notification[0]).toMatchObject({
+      userId: CUSTOMER_ID,
+      taskId: TASK_ID,
+      type: "offer_received",
+      data: {
+        kind: "offer",
+        offerId: insertedOffers[0].id,
+        providerProfileId: PROVIDER_ID,
+      },
+    });
   });
 
   it("keeps an offers_received task in place", async () => {

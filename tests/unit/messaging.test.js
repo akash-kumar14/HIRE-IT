@@ -4,6 +4,7 @@ import {
   conversations,
   messageAttachments,
   messages,
+  notifications,
 } from "@/lib/db/schema/messaging.js";
 import { providerProfiles } from "@/lib/db/schema/providers.js";
 import { offers, tasks } from "@/lib/db/schema/tasks.js";
@@ -128,6 +129,7 @@ function createFakeDatabase({
   const insertedConversations = [];
   const insertedMessages = [];
   const insertedAttachments = [];
+  const insertedNotifications = [];
   const updates = [];
 
   function rowsFor(table) {
@@ -208,6 +210,17 @@ function createFakeDatabase({
           return { returning: () => Promise.resolve(rows) };
         }
 
+        if (table === notifications) {
+          const row = {
+            id: "notification-1",
+            readAt: null,
+            ...values,
+          };
+          insertedNotifications.push(row);
+
+          return { returning: () => Promise.resolve([row]) };
+        }
+
         throw new Error("Unexpected insert");
       },
     }),
@@ -228,6 +241,7 @@ function createFakeDatabase({
     insertedConversations,
     insertedMessages,
     insertedAttachments,
+    insertedNotifications,
     updates,
   };
 }
@@ -433,6 +447,16 @@ describe("sendTaskMessage", () => {
       conversationId: CONVERSATION_ID,
       senderUserId: PROVIDER_USER,
     });
+    expect(fake.insertedNotifications[0]).toMatchObject({
+      userId: CUSTOMER,
+      taskId: TASK_ID,
+      type: "message_received",
+      data: {
+        kind: "message",
+        messageId: MESSAGE_ID,
+        senderUserId: PROVIDER_USER,
+      },
+    });
     expect(fake.updates[0].values).toMatchObject({ lastMessageAt: NOW });
   });
 
@@ -454,6 +478,15 @@ describe("sendTaskMessage", () => {
 
     expect(result.senderRole).toBe("customer");
     expect(fake.insertedConversations).toHaveLength(0);
+    expect(fake.insertedNotifications[0]).toMatchObject({
+      userId: PROVIDER_USER,
+      taskId: TASK_ID,
+      type: "message_received",
+      data: {
+        kind: "message",
+        senderUserId: CUSTOMER,
+      },
+    });
   });
 
   it("requires a provider profile ID when the customer sends", async () => {
