@@ -13,6 +13,16 @@ import {
   listTaskMessages,
   sendTaskMessage,
 } from "@/modules/messaging/messaging.service.js";
+import {
+  completeUpload,
+  createUpload,
+  getUploadDownloadUrl,
+} from "@/modules/storage/uploads.service.js";
+import { getOwnTask } from "@/modules/tasks/task-drafts.service.js";
+import {
+  getStorageAdapter,
+  resetMockStorage,
+} from "@/infrastructure/storage/index.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const PAST = new Date("2020-01-01T00:00:00.000Z");
@@ -107,8 +117,13 @@ describe.skipIf(!databaseUrl)("M6.3 task messaging", () => {
   let providerWithoutOffer;
   let task;
   let cancelledTask;
+  let storage;
 
   beforeAll(async () => {
+    storage = getStorageAdapter({
+      env: { STORAGE_DRIVER: "mock", NODE_ENV: "test" },
+    });
+    resetMockStorage();
     customer = await createUser("customer");
     otherCustomer = await createUser("other-customer");
     providerOne = await createProvider("one");
@@ -124,6 +139,8 @@ describe.skipIf(!databaseUrl)("M6.3 task messaging", () => {
   }, 60_000);
 
   afterAll(async () => {
+    resetMockStorage();
+
     if (taskIds.length > 0) {
       await getDb()
         .delete(conversations)
@@ -259,6 +276,100 @@ describe.skipIf(!databaseUrl)("M6.3 task messaging", () => {
         { rateLimiter: allowedRateLimiter },
       ),
     ).rejects.toBeInstanceOf(MessageNotAllowedError);
+  }, 90_000);
+
+  it("uploads, attaches, and authorizes private task and message files", async () => {
+    const uploadOptions = {
+      storage,
+      rateLimiter: allowedRateLimiter,
+    };
+    const taskUpload = await createUpload(
+      customer,
+      {
+        purpose: "task_attachment",
+        relatedEntityId: task.id,
+        fileName: "job-site.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: 2048,
+      },
+      uploadOptions,
+    );
+
+    expect(taskUpload.objectKey).toBeUndefined();
+    expect(taskUpload.url).toContain("https://storage.mock/");
+    expect(taskUpload.status).toBe("pending");
+
+    await completeUpload(customer, taskUpload.id, { storage });
+
+    const ownTask = await getOwnTask(customer, task.id, {
+      database: getDb(),
+    });
+    expect(ownTask.attachments).toEqual([
+      expect.objectContaining({
+        uploadId: taskUpload.id,
+        fileName: "job-site.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: 2048,
+      }),
+    ]);
+
+    const taskDownload = await getUploadDownloadUrl(
+      {},
+      customer,
+      taskUpload.id,
+      { storage },
+    );
+    expect(taskDownload.url).toContain("https://storage.mock/");
+
+    await expect(
+      getUploadDownloadUrl({}, otherCustomer, taskUpload.id, { storage }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    const messageUpload = await createUpload(
+      providerTwo.user,
+      {
+        purpose: "message_attachment",
+        relatedEntityId: task.id,
+        fileName: "quote.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 4096,
+      },
+      uploadOptions,
+    );
+
+    await completeUpload(providerTwo.user, messageUpload.id, { storage });
+
+    const message = await sendTaskMessage(
+      providerTwo.user,
+      task.id,
+      {
+        body: "Quote attached.",
+        providerProfileId: null,
+        attachmentUploadIds: [messageUpload.id],
+      },
+      { rateLimiter: allowedRateLimiter },
+    );
+
+    expect(message.attachments).toEqual([
+      expect.objectContaining({
+        uploadId: messageUpload.id,
+        fileName: "quote.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 4096,
+      }),
+    ]);
+
+    const customerDownload = await getUploadDownloadUrl(
+      {},
+      customer,
+      messageUpload.id,
+      { storage },
+    );
+    expect(customerDownload.url).toContain("https://storage.mock/");
+
+    await expect(
+      getUploadDownloadUrl({}, providerOne.user, messageUpload.id, { storage }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
   }, 90_000);
 
   it("preserves conversation history after an offer is withdrawn but blocks new sends", async () => {

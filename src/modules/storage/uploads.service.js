@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { consumeRateLimit, RateLimitError } from "@/lib/api/rate-limit.js";
 import { getDb } from "@/lib/db/client.js";
+import { conversations, messageAttachments } from "@/lib/db/schema/messaging.js";
 import { providerVerifications } from "@/lib/db/schema/providers.js";
+import { offers, taskAttachments, tasks } from "@/lib/db/schema/tasks.js";
 import { uploads } from "@/lib/db/schema/uploads.js";
 import { requireMfaAdminProfile } from "@/modules/admin/admin-authorization.js";
 import { ForbiddenError } from "@/modules/auth/authorization.js";
@@ -11,11 +13,15 @@ import {
   ProviderProfileNotFoundError,
 } from "@/modules/providers/provider-applications.service.js";
 import { getStorageAdapter } from "@/infrastructure/storage/index.js";
-import { extensionForMimeType } from "./uploads.validation.js";
+import {
+  ValidationError,
+  extensionForMimeType,
+} from "./uploads.validation.js";
 
 const PRESIGN_TTL_SECONDS = 15 * 60;
 const DOWNLOAD_TTL_SECONDS = 10 * 60;
 const PRESIGN_RATE_LIMIT = { max: 20, windowMs: 15 * 60 * 1000 };
+const MESSAGE_OFFER_STATUSES = ["submitted", "accepted"];
 
 export class UploadNotFoundError extends Error {
   constructor(message = "Upload not found.") {
@@ -59,11 +65,121 @@ export function toPublicUpload(upload) {
   };
 }
 
-export async function createVerificationUpload(
-  user,
-  input,
-  options = {},
-) {
+async function loadTask(database, taskId) {
+  const [task] = await database
+    .select()
+    .from(tasks)
+    .where(eq(tasks.id, taskId))
+    .limit(1);
+
+  return task;
+}
+
+async function assertMessageUploadTarget(database, user, task) {
+  if (task.customerId === user.id) {
+    return;
+  }
+
+  const profile = await findProviderProfileByUserId(user.id, { database });
+
+  if (!profile || profile.status !== "approved") {
+    throw new ForbiddenError();
+  }
+
+  const [conversation] = await database
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.taskId, task.id),
+        eq(conversations.providerProfileId, profile.id),
+      ),
+    )
+    .limit(1);
+
+  if (conversation) {
+    return;
+  }
+
+  const [offer] = await database
+    .select({ id: offers.id })
+    .from(offers)
+    .where(
+      and(
+        eq(offers.taskId, task.id),
+        eq(offers.providerProfileId, profile.id),
+        inArray(offers.status, MESSAGE_OFFER_STATUSES),
+      ),
+    )
+    .limit(1);
+
+  if (!offer) {
+    throw new ForbiddenError();
+  }
+}
+
+async function resolveUploadTarget(database, user, input) {
+  if (input.purpose === "verification_document") {
+    const profile = await findProviderProfileByUserId(user.id, { database });
+
+    if (!profile) {
+      throw new ProviderProfileNotFoundError();
+    }
+
+    const [verification] = await database
+      .select()
+      .from(providerVerifications)
+      .where(
+        and(
+          eq(providerVerifications.id, input.relatedEntityId),
+          eq(providerVerifications.providerProfileId, profile.id),
+        ),
+      )
+      .limit(1);
+
+    if (!verification) {
+      throw new UploadTargetNotFoundError();
+    }
+
+    return {
+      objectKeyPrefix: `verification-documents/${profile.id}/${verification.id}`,
+      relatedEntityType: "verification_document",
+      relatedEntityId: verification.id,
+    };
+  }
+
+  if (
+    input.purpose !== "message_attachment" &&
+    input.purpose !== "task_attachment"
+  ) {
+    throw new ValidationError("Unsupported upload purpose.");
+  }
+
+  const task = await loadTask(database, input.relatedEntityId);
+
+  if (!task) {
+    throw new UploadTargetNotFoundError();
+  }
+
+  if (input.purpose === "task_attachment") {
+    if (task.customerId !== user.id) {
+      throw new UploadTargetNotFoundError();
+    }
+  } else {
+    await assertMessageUploadTarget(database, user, task);
+  }
+
+  return {
+    objectKeyPrefix:
+      input.purpose === "message_attachment"
+        ? `message-attachments/${task.id}/${user.id}`
+        : `task-attachments/${task.id}/${user.id}`,
+    relatedEntityType: input.purpose,
+    relatedEntityId: task.id,
+  };
+}
+
+export async function createUpload(user, input, options = {}) {
   const {
     database = getDb(),
     storage = getStorageAdapter({ env: options.env }),
@@ -83,30 +199,10 @@ export async function createVerificationUpload(
     throw new RateLimitError(limit.retryAfterSeconds);
   }
 
-  const profile = await findProviderProfileByUserId(user.id, { database });
-
-  if (!profile) {
-    throw new ProviderProfileNotFoundError();
-  }
-
-  const [verification] = await database
-    .select()
-    .from(providerVerifications)
-    .where(
-      and(
-        eq(providerVerifications.id, input.relatedEntityId),
-        eq(providerVerifications.providerProfileId, profile.id),
-      ),
-    )
-    .limit(1);
-
-  if (!verification) {
-    throw new UploadTargetNotFoundError();
-  }
-
+  const target = await resolveUploadTarget(database, user, input);
   const objectKey =
-    `verification-documents/${profile.id}/${verification.id}/` +
-    `${randomUUID()}.${extensionForMimeType(input.mimeType)}`;
+    `${target.objectKeyPrefix}/${randomUUID()}.` +
+    `${extensionForMimeType(input.mimeType)}`;
   const signed = await storage.presignUpload({
     objectKey,
     contentType: input.mimeType,
@@ -123,8 +219,8 @@ export async function createVerificationUpload(
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
       status: "pending",
-      relatedEntityType: "verification_document",
-      relatedEntityId: verification.id,
+      relatedEntityType: target.relatedEntityType,
+      relatedEntityId: target.relatedEntityId,
       createdAt: now,
     })
     .returning();
@@ -183,8 +279,70 @@ export async function completeUpload(user, uploadId, options = {}) {
         );
     }
 
+    if (upload.purpose === "task_attachment") {
+      await tx.insert(taskAttachments).values({
+        taskId: upload.relatedEntityId,
+        uploaderUserId: upload.userId,
+        objectKey: upload.objectKey,
+        fileName: upload.fileName,
+        mimeType: upload.mimeType,
+        sizeBytes: upload.sizeBytes,
+        createdAt: now,
+      });
+    }
+
     return toPublicUpload(completed);
   });
+}
+
+async function assertMessageAttachmentAccess(database, user, upload) {
+  const [attachment] = await database
+    .select()
+    .from(messageAttachments)
+    .where(eq(messageAttachments.objectKey, upload.objectKey))
+    .limit(1);
+
+  if (!attachment) {
+    throw new ForbiddenError();
+  }
+
+  const [conversation] = await database
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, attachment.conversationId))
+    .limit(1);
+
+  if (!conversation) {
+    throw new ForbiddenError();
+  }
+
+  if (conversation.customerId === user.id) {
+    return;
+  }
+
+  const profile = await findProviderProfileByUserId(user.id, { database });
+
+  if (!profile || profile.id !== conversation.providerProfileId) {
+    throw new ForbiddenError();
+  }
+}
+
+async function assertTaskAttachmentAccess(database, user, upload) {
+  const [attachment] = await database
+    .select()
+    .from(taskAttachments)
+    .where(eq(taskAttachments.objectKey, upload.objectKey))
+    .limit(1);
+
+  if (!attachment) {
+    throw new ForbiddenError();
+  }
+
+  const task = await loadTask(database, attachment.taskId);
+
+  if (!task || task.customerId !== user.id) {
+    throw new ForbiddenError();
+  }
 }
 
 export async function getUploadDownloadUrl(
@@ -205,9 +363,13 @@ export async function getUploadDownloadUrl(
   }
 
   if (upload.userId !== user.id) {
-    await requireMfaAdminProfile(request);
-
-    if (upload.purpose !== "verification_document") {
+    if (upload.purpose === "verification_document") {
+      await requireMfaAdminProfile(request);
+    } else if (upload.purpose === "message_attachment") {
+      await assertMessageAttachmentAccess(database, user, upload);
+    } else if (upload.purpose === "task_attachment") {
+      await assertTaskAttachmentAccess(database, user, upload);
+    } else {
       throw new ForbiddenError();
     }
   }

@@ -1,7 +1,8 @@
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client.js";
 import { serviceCategories, skills } from "@/lib/db/schema/providers.js";
-import { tasks } from "@/lib/db/schema/tasks.js";
+import { taskAttachments, tasks } from "@/lib/db/schema/tasks.js";
+import { uploads } from "@/lib/db/schema/uploads.js";
 
 export class TaskNotFoundError extends Error {
   constructor(message = "Task not found.") {
@@ -134,8 +135,21 @@ export async function createTask(user, input, options = {}) {
 export async function getOwnTask(user, taskId, options = {}) {
   const { database = getDb() } = options;
   const task = await findOwnTask(database, user.id, taskId);
+  const attachments = await database
+    .select({
+      id: taskAttachments.id,
+      uploadId: uploads.id,
+      fileName: taskAttachments.fileName,
+      mimeType: taskAttachments.mimeType,
+      sizeBytes: taskAttachments.sizeBytes,
+      createdAt: taskAttachments.createdAt,
+    })
+    .from(taskAttachments)
+    .innerJoin(uploads, eq(uploads.objectKey, taskAttachments.objectKey))
+    .where(eq(taskAttachments.taskId, taskId))
+    .orderBy(asc(taskAttachments.createdAt));
 
-  return toCustomerTask(task);
+  return { ...toCustomerTask(task), attachments };
 }
 
 export async function listOwnTasks(
