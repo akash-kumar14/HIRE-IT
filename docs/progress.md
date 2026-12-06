@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-05
-**Current focus:** M6.3 — Conversations and messages with participant authorization
-**Overall status:** Documentation baseline complete; M1–M5 done; M6 in progress (M6.1–M6.2 done).
+**Current focus:** M6.4 — Attachments via R2 with validation
+**Overall status:** Documentation baseline complete; M1–M5 done; M6 in progress (M6.1–M6.3 done).
 
 ## Milestones
 
@@ -15,7 +15,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
 | M5 | Matching and offers | Done | M5.1–M5.8 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw; accept/decline with atomic assignment and idempotency; rematch + match trace; M5 integration acceptance tests) |
-| M6 | Scheduling and communication | In progress | M6.1–M6.2 done (weekly availability/exceptions; booking create/read/cancel with UTC storage, availability checks, and DB overlap exclusion); M6.3–M6.6 remaining |
+| M6 | Scheduling and communication | In progress | M6.1–M6.3 done (weekly availability/exceptions; booking create/read/cancel with UTC storage, availability checks, and DB overlap exclusion; task conversations/messages with participant authorization and rate limiting); M6.4–M6.6 remaining |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
 | M9 | Operational readiness | Not started | Phases M9.1–M9.6 |
@@ -93,7 +93,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 ### M6 — Scheduling and communication
 - [x] M6.1 Weekly availability and exceptions
 - [x] M6.2 Booking create/cancel with DB conflict constraint
-- [ ] M6.3 Conversations and messages with participant authorization
+- [x] M6.3 Conversations and messages with participant authorization
 - [ ] M6.4 Attachments via R2 with validation
 - [ ] M6.5 Notifications and Resend email jobs
 - [ ] M6.6 M6 tests
@@ -138,6 +138,8 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - ADR-115 defines M3 expiry gating for availability writes; M5 hard filters remain responsible for task-specific eligibility.
 - M6.2 bookings must fall within one local day and inside the provider's weekly schedule (or a covering available exception); multi-day appointments are not supported yet.
 - Booking creation leaves `address_revealed_at` unset, so precise task addresses remain private until a later reveal workflow; bookings also do not change task status or enqueue notifications/email yet.
+- M6.3 customer reads return a flat message list across all provider conversations for a task; there is no dedicated conversation-list, unread-count, or read-receipt endpoint yet, and POST requires customers to include `providerProfileId` in the body.
+- Message sending is capped at 30 per minute per user; notification/email fan-out, message editing/deletion, attachments, and conversation closing remain future work (attachments M6.4, notifications/email M6.5).
 - Vendor checks pending: Vercel plan, Gemini terms/quotas, R2, Resend, Sentry. Neon verification done 2026-12-04: PostgreSQL 18.7, PostGIS available but not installed.
 - Integration suite takes about seven to eight minutes against the Neon dev branch; use a 600s command timeout.
 
@@ -415,10 +417,24 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-05 | `npx vitest run tests/unit/password.test.js` (M6.2) | Pass | Known flake passes in isolation |
 | 2026-12-05 | `npm test` (M6.2, full rerun) | Pass | 43 unit test files, 382 tests |
 | 2026-12-05 | `npm run build` (M6.2) | Pass | Production build succeeds; adds `/api/v1/tasks/[id]/booking` and `/api/v1/bookings/[id]/cancel` |
+| 2026-12-05 | `npx vitest run tests/unit/messaging.test.js` (M6.3) | Pass | 21 message validation, participant authorization, conversation reuse, closed/cancelled guards, and rate-limit tests |
+| 2026-12-05 | `npm run test:integration -- tests/integration/messaging.test.js` (M6.3) | Pass | 4 DB-backed tests: provider/customer threads, cross-provider isolation, non-participant rejection, cancelled-task block, and withdrawn-offer history (45s) |
+| 2026-12-05 | `npm run lint` (M6.3) | Pass | 0 errors, 0 warnings |
+| 2026-12-05 | `npm test` (M6.3, first run) | Fail | Known bcrypt password-test load timeout only; all 402 other tests passed |
+| 2026-12-05 | `npx vitest run tests/unit/password.test.js` (M6.3) | Pass | Known flake passes in isolation |
+| 2026-12-05 | `npm test` (M6.3, full rerun) | Pass | 44 unit test files, 403 tests |
+| 2026-12-05 | `npm run build` (M6.3) | Pass | Production build succeeds; adds `/api/v1/tasks/[id]/messages` |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-05 — M6.3 — Task conversations and messages
+
+- Changed: created `feat/m6.3-messaging` from `feat/m6.2-booking`. Added `src/modules/messaging/messaging.validation.js` (trimmed 1–4000 character body, optional customer-supplied provider UUID, pagination) and `messaging.service.js` (`listTaskMessages`, `sendTaskMessage`). Messaging requires a provider offer in `submitted`/`accepted`, approved provider status for new sends, and either an existing conversation or an eligible offer for reads; customers must name a provider in POST, while providers derive their own profile. Conversations are keyed by task + provider and created atomically with `ON CONFLICT DO NOTHING` plus reselect, so concurrent first messages converge on one thread. Customers read a flat message list across all provider conversations for the task; providers read only their own thread. Closed conversations and cancelled tasks reject new sends, while history remains readable after an offer is withdrawn. POST is rate-limited to 30 messages/minute per user. Added `src/app/api/v1/tasks/[id]/messages/route.js` (GET/POST), `tests/unit/messaging.test.js`, and `tests/integration/messaging.test.js`. No schema, migration, spec, ADR, audit, or notification changes; message bodies are not logged.
+- Tests: `npx vitest run tests/unit/messaging.test.js` pass (21 tests); `npm run test:integration -- tests/integration/messaging.test.js` pass (4 tests, ~45s); `npm run lint` pass; `npm test` pass on full rerun (44 files / 403 tests; first run hit only the known bcrypt timeout and the isolated password file passed); `npm run build` pass.
+- Blockers: the API spec lists only GET/POST endpoints, so the customer POST `providerProfileId` payload and the flat customer message response are documented here and remain candidates for the OpenAPI pass. No conversation-list/unread-count/read-receipt endpoint, message editing/deletion, attachment handling (M6.4), notification/email delivery (M6.5), or conversation-close workflow yet. The per-user rate limit is fixed at 30/minute. Full integration suite was not rerun, only the messaging file.
+- Next step: M6.4 — message/task attachments via the R2 adapter with size/type validation.
 
 ### 2026-12-05 — M6.2 — Booking create/cancel with DB conflict constraint
 
