@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
 import { getDb } from "@/lib/db/client.js";
 import { idempotencyRecords } from "@/lib/db/schema/payments.js";
+import { providerProfiles } from "@/lib/db/schema/providers.js";
 import { offers, taskAssignments, tasks } from "@/lib/db/schema/tasks.js";
 import {
   AUDIT_ACTIONS,
@@ -11,6 +12,7 @@ import {
   assertCustomerOwnsTask,
 } from "@/modules/auth/authorization.js";
 import { findEligibleProvidersForTask } from "@/modules/matching/eligibility.service.js";
+import { createNotification } from "@/modules/notifications/notifications.service.js";
 import { TaskNotFoundError } from "@/modules/tasks/task-drafts.service.js";
 import { assertTaskTransition } from "@/modules/tasks/task-state-machine.js";
 import {
@@ -284,6 +286,32 @@ export async function acceptOffer(
       },
       { database: tx },
     );
+
+    const [providerProfile] = await tx
+      .select({ userId: providerProfiles.userId })
+      .from(providerProfiles)
+      .where(eq(providerProfiles.id, offer.providerProfileId))
+      .limit(1);
+
+    if (providerProfile) {
+      await createNotification(
+        {
+          userId: providerProfile.userId,
+          taskId: task.id,
+          type: "offer_accepted",
+          title: "Offer accepted",
+          body: "Your offer was accepted for a task.",
+          data: {
+            kind: "offer",
+            taskId: task.id,
+            offerId: offer.id,
+            assignmentId: assignment.id,
+          },
+          email: true,
+        },
+        { database: tx, now },
+      );
+    }
 
     const result = {
       offer: toOffer({ ...offer, ...acceptedOffer }),

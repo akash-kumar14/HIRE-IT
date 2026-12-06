@@ -29,6 +29,7 @@ import { ELIGIBILITY_REASON } from "@/modules/matching/eligibility.js";
 import { createMatchRunForTask } from "@/modules/matching/match-runs.service.js";
 import { getTaskMatches } from "@/modules/matching/rematch.service.js";
 import { acceptOffer } from "@/modules/offers/offer-selection.service.js";
+import { deleteNotificationsForTasks } from "./notification-cleanup.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const AGRA = { latitude: 27.1767, longitude: 78.0081 };
@@ -287,6 +288,7 @@ describe.skipIf(!databaseUrl)("M5 matching acceptance", () => {
       await getDb()
         .delete(taskLocations)
         .where(inArray(taskLocations.taskId, taskIds));
+      await deleteNotificationsForTasks(getDb(), taskIds);
       await getDb().delete(tasks).where(inArray(tasks.id, taskIds));
     }
     if (traceRunId) {

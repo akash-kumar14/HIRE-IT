@@ -10,6 +10,7 @@ import {
   assertCustomerOwnsTask,
   ForbiddenError,
 } from "@/modules/auth/authorization.js";
+import { createNotification } from "@/modules/notifications/notifications.service.js";
 import { findProviderProfileByUserId } from "@/modules/providers/provider-applications.service.js";
 import { TaskNotFoundError } from "@/modules/tasks/task-drafts.service.js";
 import { ValidationError } from "@/modules/tasks/task-drafts.validation.js";
@@ -240,6 +241,23 @@ export async function createOffer(user, taskId, input, options = {}) {
             inArray(matchCandidates.status, ["candidate", "notified"]),
           ),
         );
+
+      await createNotification(
+        {
+          userId: task.customerId,
+          taskId,
+          type: "offer_received",
+          title: "New offer received",
+          body: "A provider submitted an offer for your task.",
+          data: {
+            kind: "offer",
+            taskId,
+            offerId: offer.id,
+            providerProfileId: profile.id,
+          },
+        },
+        { database: tx, now },
+      );
 
       return toOffer({ ...offer, providerDisplayName: profile.displayName });
     });

@@ -4,13 +4,18 @@ import {
   bookings,
   providerAvailability,
 } from "@/lib/db/schema/bookings.js";
+import { backgroundJobs } from "@/lib/db/schema/jobs.js";
+import {
+  emailDeliveries,
+  notifications,
+} from "@/lib/db/schema/messaging.js";
 import { providerProfiles } from "@/lib/db/schema/providers.js";
 import {
   taskAssignments,
   taskLocations,
   tasks,
 } from "@/lib/db/schema/tasks.js";
-import { auditLogs } from "@/lib/db/schema/users.js";
+import { auditLogs, users } from "@/lib/db/schema/users.js";
 import { AUDIT_ACTIONS } from "@/modules/audit/audit.service.js";
 import { ForbiddenError } from "@/modules/auth/authorization.js";
 import {
@@ -122,6 +127,9 @@ function createFakeDatabase({
 } = {}) {
   const auditEvents = [];
   const bookingInserts = [];
+  const notificationInserts = [];
+  const emailDeliveryInserts = [];
+  const jobInserts = [];
   const updates = [];
 
   function rowsFor(table) {
@@ -134,6 +142,11 @@ function createFakeDatabase({
     if (table === providerAvailability) return weeklySlots;
     if (table === availabilityExceptions) return exceptions;
     if (table === taskLocations) return location ? [location] : [];
+    if (table === users) {
+      return profile
+        ? [{ id: profile.userId, email: "provider@example.com" }]
+        : [];
+    }
     return [];
   }
 
@@ -175,6 +188,31 @@ function createFakeDatabase({
           };
         }
 
+        if (table === notifications) {
+          const row = { id: "notification-1", readAt: null, ...values };
+          notificationInserts.push(row);
+
+          return { returning: () => Promise.resolve([row]) };
+        }
+
+        if (table === emailDeliveries) {
+          const row = { id: "delivery-1", ...values };
+          emailDeliveryInserts.push(row);
+
+          return { returning: () => Promise.resolve([row]) };
+        }
+
+        if (table === backgroundJobs) {
+          const row = { id: "job-1", ...values };
+          jobInserts.push(row);
+
+          return {
+            onConflictDoNothing: () => ({
+              returning: () => Promise.resolve([row]),
+            }),
+          };
+        }
+
         throw new Error("Unexpected insert");
       },
     }),
@@ -196,7 +234,15 @@ function createFakeDatabase({
     transaction: async (callback) => callback(database),
   };
 
-  return { database, auditEvents, bookingInserts, updates };
+  return {
+    database,
+    auditEvents,
+    bookingInserts,
+    notificationInserts,
+    emailDeliveryInserts,
+    jobInserts,
+    updates,
+  };
 }
 
 describe("validateBookingCreate", () => {
@@ -292,6 +338,25 @@ describe("createBookingForTask", () => {
       action: AUDIT_ACTIONS.BOOKING_CREATED,
       entityType: "booking",
       entityId: CREATED_BOOKING_ID,
+    });
+    expect(fake.notificationInserts[0]).toMatchObject({
+      userId: buildProfile().userId,
+      taskId: TASK_ID,
+      type: "booking_confirmed",
+      data: {
+        kind: "booking",
+        bookingId: CREATED_BOOKING_ID,
+      },
+    });
+    expect(fake.emailDeliveryInserts[0]).toMatchObject({
+      userId: buildProfile().userId,
+      notificationId: "notification-1",
+      recipientEmail: "provider@example.com",
+      status: "queued",
+    });
+    expect(fake.jobInserts[0]).toMatchObject({
+      type: "email.send",
+      payload: { emailDeliveryId: "delivery-1" },
     });
   });
 

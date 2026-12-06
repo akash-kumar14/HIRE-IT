@@ -10,6 +10,7 @@ import { providerProfiles } from "@/lib/db/schema/providers.js";
 import { offers, tasks } from "@/lib/db/schema/tasks.js";
 import { uploads } from "@/lib/db/schema/uploads.js";
 import { ForbiddenError } from "@/modules/auth/authorization.js";
+import { createNotification } from "@/modules/notifications/notifications.service.js";
 import { findProviderProfileByUserId } from "@/modules/providers/provider-applications.service.js";
 import { TaskNotFoundError } from "@/modules/tasks/task-drafts.service.js";
 import { ValidationError } from "./messaging.validation.js";
@@ -427,6 +428,30 @@ export async function sendTaskMessage(user, taskId, input, options = {}) {
       .update(conversations)
       .set({ lastMessageAt: now, updatedAt: now })
       .where(eq(conversations.id, conversation.id));
+
+    const recipientUserId =
+      user.id === conversation.customerId
+        ? providerProfile.userId
+        : conversation.customerId;
+
+    await createNotification(
+      {
+        userId: recipientUserId,
+        taskId,
+        type: "message_received",
+        title: "New message",
+        body: "You received a new message about your task.",
+        data: {
+          kind: "message",
+          taskId,
+          messageId: message.id,
+          conversationId: conversation.id,
+          providerProfileId: providerProfile.id,
+          senderUserId: user.id,
+        },
+      },
+      { database: tx, now },
+    );
 
     const uploadIdByKey = new Map(
       attachmentUploads.map((upload) => [upload.objectKey, upload.id]),

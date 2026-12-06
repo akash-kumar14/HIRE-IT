@@ -16,6 +16,7 @@ import {
   taskRequirements,
   tasks,
 } from "@/lib/db/schema/tasks.js";
+import { notifications } from "@/lib/db/schema/messaging.js";
 import { auditLogs } from "@/lib/db/schema/users.js";
 import { AUDIT_ACTIONS } from "@/modules/audit/audit.service.js";
 import { ForbiddenError } from "@/modules/auth/authorization.js";
@@ -281,6 +282,19 @@ describe("acceptOffer", () => {
     expect(audit).toHaveLength(1);
     expect(audit[0].action).toBe(AUDIT_ACTIONS.TASK_ASSIGNED);
     expect(audit[0].metadata.offerId).toBe(OFFER_ID);
+
+    const notification = inserted.get(notifications);
+    expect(notification).toHaveLength(1);
+    expect(notification[0]).toMatchObject({
+      userId: PROVIDER_USER_ID,
+      taskId: TASK_ID,
+      type: "offer_accepted",
+      data: {
+        kind: "offer",
+        offerId: OFFER_ID,
+        assignmentId: result.assignment.id,
+      },
+    });
 
     const idempotencyUpdate = updates.find(
       (update) => update.table === idempotencyRecords,

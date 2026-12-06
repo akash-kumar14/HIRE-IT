@@ -17,6 +17,7 @@ import {
   createBookingForTask,
   getTaskBooking,
 } from "@/modules/bookings/bookings.service.js";
+import { deleteNotificationsForTasks } from "./notification-cleanup.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const PAST = new Date("2020-01-01T00:00:00.000Z");
@@ -141,6 +142,7 @@ describe.skipIf(!databaseUrl)("M6.2 booking conflicts", () => {
     if (bookingIds.length > 0) {
       await getDb().delete(auditLogs).where(inArray(auditLogs.entityId, bookingIds));
     }
+    await deleteNotificationsForTasks(getDb(), taskIds);
     if (taskIds.length > 0) {
       await getDb()
         .delete(taskAssignments)

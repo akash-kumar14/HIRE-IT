@@ -19,6 +19,7 @@ import {
   assertCustomerOwnsTask,
   ForbiddenError,
 } from "@/modules/auth/authorization.js";
+import { createNotification } from "@/modules/notifications/notifications.service.js";
 import { findProviderProfileByUserId } from "@/modules/providers/provider-applications.service.js";
 import { TaskNotFoundError } from "@/modules/tasks/task-drafts.service.js";
 import { evaluateBookingWindow } from "./booking-availability.js";
@@ -289,6 +290,26 @@ export async function createBookingForTask(user, taskId, input, options = {}) {
         createdAt: now,
       },
       { database: tx },
+    );
+
+    await createNotification(
+      {
+        userId: profile.userId,
+        taskId,
+        type: "booking_confirmed",
+        title: "Booking confirmed",
+        body: "A booking has been confirmed for your assigned task.",
+        data: {
+          kind: "booking",
+          taskId,
+          bookingId: created.id,
+          scheduledStart: input.scheduledStart.toISOString(),
+          scheduledEnd: input.scheduledEnd.toISOString(),
+          timezone: input.timezone,
+        },
+        email: true,
+      },
+      { database: tx, now },
     );
 
     return toBooking(created);
