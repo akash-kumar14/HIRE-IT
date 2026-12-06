@@ -3,8 +3,8 @@
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
 **Last updated:** 2026-12-06
-**Current focus:** M6.5 — Notifications and Resend email jobs
-**Overall status:** Documentation baseline complete; M1–M5 done; M6 in progress (M6.1–M6.4 done).
+**Current focus:** M6.6 — M6 acceptance tests
+**Overall status:** Documentation baseline complete; M1–M5 done; M6 in progress (M6.1–M6.5 done).
 
 ## Milestones
 
@@ -15,7 +15,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
 | M5 | Matching and offers | Done | M5.1–M5.8 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw; accept/decline with atomic assignment and idempotency; rematch + match trace; M5 integration acceptance tests) |
-| M6 | Scheduling and communication | In progress | M6.1–M6.4 done (weekly availability/exceptions; booking create/read/cancel with UTC storage, availability checks, and DB overlap exclusion; task conversations/messages with participant authorization and rate limiting; private task/message attachments through the R2 adapter with participant-checked downloads); M6.5–M6.6 remaining |
+| M6 | Scheduling and communication | In progress | M6.1–M6.5 done (weekly availability/exceptions; booking create/read/cancel with UTC storage, availability checks, and DB overlap exclusion; task conversations/messages with participant authorization and rate limiting; private task/message attachments through the R2 adapter with participant-checked downloads; notification inbox/read endpoints plus Resend adapter and retryable PostgreSQL jobs); M6.6 remaining |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
 | M9 | Operational readiness | Not started | Phases M9.1–M9.6 |
@@ -95,7 +95,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M6.2 Booking create/cancel with DB conflict constraint
 - [x] M6.3 Conversations and messages with participant authorization
 - [x] M6.4 Attachments via R2 with validation
-- [ ] M6.5 Notifications and Resend email jobs
+- [x] M6.5 Notifications and Resend email jobs
 - [ ] M6.6 M6 tests
 
 ### M7 — Completion, disputes, reviews, support
@@ -139,9 +139,11 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - M6.2 bookings must fall within one local day and inside the provider's weekly schedule (or a covering available exception); multi-day appointments are not supported yet.
 - Booking creation leaves `address_revealed_at` unset, so precise task addresses remain private until a later reveal workflow; bookings also do not change task status or enqueue notifications/email yet.
 - M6.3 customer reads return a flat message list across all provider conversations for a task; there is no dedicated conversation-list, unread-count, or read-receipt endpoint yet, and POST requires customers to include `providerProfileId` in the body.
-- Message sending is capped at 30 per minute per user; notification/email fan-out, message editing/deletion, and conversation closing remain future work (notifications/email M6.5).
+- Message sending is capped at 30 per minute per user; business-event notification/email fan-out (messages, offers, bookings), message editing/deletion, and conversation closing remain future work (M6.6). M6.5 provides the notification creation service, inbox endpoints, and retryable email/job infrastructure.
 - M6.4 allows PDF/JPEG/PNG/WebP attachments up to 10 MB, validates the declared MIME type and size at presign, checks object existence at complete, and caps messages at five attachments. It does not inspect magic bytes, scan for malware, or clean up abandoned uploads.
 - Message bodies remain required, so attachment-only messages are unsupported. Task attachments are visible only to the task owner through `GET /tasks/{id}`; providers and assigned participants cannot read them yet.
+- M6.5 processes jobs through the `jobs:run` CLI; Vercel Cron/scheduled invocation and Resend bounce/webhook handling are not wired yet. Without `RESEND_API_KEY`/`EMAIL_FROM` the email adapter uses an in-process mock.
+- Notification fan-out is not yet called by messaging, offers, bookings, or admin actions; only the existing matching notification job is processed. Wiring those events and proving email failure isolation is M6.6.
 - Vendor checks pending: Vercel plan, Gemini terms/quotas, R2, Resend, Sentry. Neon verification done 2026-12-04: PostgreSQL 18.7, PostGIS available but not installed.
 - Integration suite takes about seven to eight minutes against the Neon dev branch; use a 600s command timeout.
 
@@ -433,10 +435,22 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-06 | `npm run lint` (M6.4) | Pass | 0 errors, 0 warnings |
 | 2026-12-06 | `npm test` (M6.4) | Pass | 44 unit test files, 410 tests; no bcrypt flake |
 | 2026-12-06 | `npm run build` (M6.4) | Pass | Production build succeeds; no new routes |
+| 2026-12-06 | `npx vitest run tests/unit/email.test.js tests/unit/jobs.test.js tests/unit/notifications.test.js` (M6.5) | Pass | 16 adapter, template, retry-policy, notification-create/list/read tests |
+| 2026-12-06 | `npx vitest run --config vitest.integration.config.js tests/integration/notifications.test.js` (M6.5) | Pass | 2 DB-backed tests: inbox/read plus persisted notification after failed email, job retry, then successful send (25s) |
+| 2026-12-06 | `npm run lint` (M6.5) | Pass | 0 errors, 0 warnings |
+| 2026-12-06 | `npm test` (M6.5) | Pass | 47 unit test files, 426 tests; no bcrypt flake |
+| 2026-12-06 | `npm run build` (M6.5) | Pass | Production build succeeds; adds `/api/v1/notifications` and `/api/v1/notifications/[id]/read` |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-06 — M6.5 — In-app notifications and retryable email jobs
+
+- Changed: on `feat/m6.5-notifications`, added `src/infrastructure/email/index.js` (Resend adapter over `fetch`, `RESEND_API_KEY`/`EMAIL_FROM`, development mock fallback, sanitized `EmailSendError`) and `src/infrastructure/email/templates.js` (plain-text notification email with optional `APP_URL` link). Added `src/modules/jobs/jobs.service.js` (`enqueueJob`, transactional `claimNextJob` with `FOR UPDATE SKIP LOCKED`, `completeJob`, `failJob`, exponential backoff capped at one hour, sanitized errors), `src/modules/jobs/job-worker.service.js` (bounded runner with handlers for `email.send` and `matching.notify_candidates`), `src/modules/notifications/email-delivery.service.js` (queued `email_deliveries` + idempotent `email.send` job, send processing, attempt tracking), and `src/modules/notifications/notifications.service.js` (server-side notification creation with optional email, user inbox paging/unread count, idempotent mark-read, ownership 404). Added routes `src/app/api/v1/notifications/route.js` (GET) and `src/app/api/v1/notifications/[id]/read/route.js` (POST). Added `scripts/run-jobs.js` and the `jobs:run` package script. Updated `docs/03-api-specification.md` §10 and mirrored it into the generated complete documentation.
+- Tests: `npx vitest run tests/unit/email.test.js tests/unit/jobs.test.js tests/unit/notifications.test.js` pass (16 tests); `npx vitest run --config vitest.integration.config.js tests/integration/notifications.test.js` pass (2 tests, ~25s); `npm run lint` pass; `npm test` pass (47 files / 426 tests); `npm run build` pass.
+- Blockers: business-event fan-out is not wired yet; messaging, offers, bookings, and admin actions do not call `createNotification`. Only the existing match notification job is processed by the worker. Vercel Cron/scheduled invocation and Resend bounce/webhooks remain open. The runner is CLI-driven (`npm run jobs:run`) and the mock adapter is used when Resend credentials are absent. Full integration suite was not rerun, only the new notifications file.
+- Next step: M6.6 — wire notification/email events into M6 business operations and add M6 acceptance tests for overlap rejection, exceptions, authorization, and email failure isolation.
 
 ### 2026-12-06 — M6.4 — Private task and message attachments
 

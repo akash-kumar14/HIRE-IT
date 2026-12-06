@@ -16,6 +16,7 @@
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "jobs:run": "node --import ./scripts/register-alias.js scripts/run-jobs.js",
     "admin:bootstrap": "node --import ./scripts/register-alias.js scripts/bootstrap-admin.js"
   },
   "dependencies": {
