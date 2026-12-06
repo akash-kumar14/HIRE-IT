@@ -555,7 +555,9 @@ Messaging is available after a provider submits an offer. Check participant auth
 - `GET /admin/support/tickets`
 - `PATCH /admin/support/tickets/{id}`
 
-Notification delivery is asynchronous and must not undo committed business operations.
+`GET /notifications` returns the authenticated user's notifications newest-first with `limit`/`offset` paging (default 20, maximum 100) plus an `unreadCount`. `POST /notifications/{id}/read` is idempotent, sets `readAt` once, and returns `NOTIFICATION_NOT_FOUND` (404) for another user's notification.
+
+Notifications are created server-side by domain services; the API never accepts a user-supplied notification. Email notifications insert a queued `email_deliveries` row and an `email.send` background job in the same transaction as the notification. The Resend adapter uses `RESEND_API_KEY` and `EMAIL_FROM`; without them it falls back to a development mock. `npm run jobs:run` claims ready jobs atomically with `SKIP LOCKED`, reclaims expired leases, retries with exponential backoff up to the job's `maxAttempts`, stores sanitized errors, and processes both `email.send` and `matching.notify_candidates` jobs. Email failure updates delivery and job status but must never roll back the committed business operation.
 
 ## 11. Reviews and disputes
 
