@@ -12,10 +12,16 @@ export { validateUuidParam } from "@/modules/categories/catalog.validation.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+const UPLOAD_PURPOSES = new Set([
+  "verification_document",
+  "message_attachment",
+  "task_attachment",
+]);
 const MIME_EXTENSIONS = {
   "application/pdf": "pdf",
   "image/jpeg": "jpg",
   "image/png": "png",
+  "image/webp": "webp",
 };
 
 function requiredText(value, field, maxLength = 255) {
@@ -55,7 +61,7 @@ export function extensionForMimeType(mimeType) {
 export function validatePresignRequest(body) {
   const input = requireObject(body);
 
-  if (input.purpose !== "verification_document") {
+  if (!UPLOAD_PURPOSES.has(input.purpose)) {
     throw new ValidationError("Unsupported upload purpose.");
   }
 
@@ -78,7 +84,12 @@ export function validatePresignRequest(body) {
 
   return {
     purpose: input.purpose,
-    relatedEntityId: requireUuid(input.relatedEntityId, "verification ID"),
+    relatedEntityId: requireUuid(
+      input.relatedEntityId,
+      input.purpose === "verification_document"
+        ? "verification ID"
+        : "task ID",
+    ),
     fileName: requiredText(input.fileName, "File name"),
     mimeType,
     sizeBytes: input.sizeBytes,

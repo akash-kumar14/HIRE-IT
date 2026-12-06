@@ -2,9 +2,9 @@
 
 Living status board for the AI-powered service marketplace. Every agent or developer updates this file at the end of each task. Read `AGENTS.md` before working.
 
-**Last updated:** 2026-12-05
-**Current focus:** M6.4 — Attachments via R2 with validation
-**Overall status:** Documentation baseline complete; M1–M5 done; M6 in progress (M6.1–M6.3 done).
+**Last updated:** 2026-12-06
+**Current focus:** M6.5 — Notifications and Resend email jobs
+**Overall status:** Documentation baseline complete; M1–M5 done; M6 in progress (M6.1–M6.4 done).
 
 ## Milestones
 
@@ -15,7 +15,7 @@ Living status board for the AI-powered service marketplace. Every agent or devel
 | M3 | Provider applications and verification | Done | M3.1–M3.7, M3.8a–M3.8c, and M3.9 admin review UI done |
 | M4 | AI-assisted task creation | Done | M4.1–M4.7 complete; Hindi/English description validation; correction retry & fallback; publish gated by customer approval |
 | M5 | Matching and offers | Done | M5.1–M5.8 done (ADR-113 geo helper; hard eligibility filters; ranking v1; match runs/candidates + batched notification job; offers CRUD/withdraw; accept/decline with atomic assignment and idempotency; rematch + match trace; M5 integration acceptance tests) |
-| M6 | Scheduling and communication | In progress | M6.1–M6.3 done (weekly availability/exceptions; booking create/read/cancel with UTC storage, availability checks, and DB overlap exclusion; task conversations/messages with participant authorization and rate limiting); M6.4–M6.6 remaining |
+| M6 | Scheduling and communication | In progress | M6.1–M6.4 done (weekly availability/exceptions; booking create/read/cancel with UTC storage, availability checks, and DB overlap exclusion; task conversations/messages with participant authorization and rate limiting; private task/message attachments through the R2 adapter with participant-checked downloads); M6.5–M6.6 remaining |
 | M7 | Completion, disputes, reviews, support | Not started | Phases M7.1–M7.6 |
 | M8 | Financial simulation | Not started | Phases M8.1–M8.6 |
 | M9 | Operational readiness | Not started | Phases M9.1–M9.6 |
@@ -94,7 +94,7 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - [x] M6.1 Weekly availability and exceptions
 - [x] M6.2 Booking create/cancel with DB conflict constraint
 - [x] M6.3 Conversations and messages with participant authorization
-- [ ] M6.4 Attachments via R2 with validation
+- [x] M6.4 Attachments via R2 with validation
 - [ ] M6.5 Notifications and Resend email jobs
 - [ ] M6.6 M6 tests
 
@@ -139,7 +139,9 @@ One phase = one agent task, sized for roughly 80% of a context window. Mark `[x]
 - M6.2 bookings must fall within one local day and inside the provider's weekly schedule (or a covering available exception); multi-day appointments are not supported yet.
 - Booking creation leaves `address_revealed_at` unset, so precise task addresses remain private until a later reveal workflow; bookings also do not change task status or enqueue notifications/email yet.
 - M6.3 customer reads return a flat message list across all provider conversations for a task; there is no dedicated conversation-list, unread-count, or read-receipt endpoint yet, and POST requires customers to include `providerProfileId` in the body.
-- Message sending is capped at 30 per minute per user; notification/email fan-out, message editing/deletion, attachments, and conversation closing remain future work (attachments M6.4, notifications/email M6.5).
+- Message sending is capped at 30 per minute per user; notification/email fan-out, message editing/deletion, and conversation closing remain future work (notifications/email M6.5).
+- M6.4 allows PDF/JPEG/PNG/WebP attachments up to 10 MB, validates the declared MIME type and size at presign, checks object existence at complete, and caps messages at five attachments. It does not inspect magic bytes, scan for malware, or clean up abandoned uploads.
+- Message bodies remain required, so attachment-only messages are unsupported. Task attachments are visible only to the task owner through `GET /tasks/{id}`; providers and assigned participants cannot read them yet.
 - Vendor checks pending: Vercel plan, Gemini terms/quotas, R2, Resend, Sentry. Neon verification done 2026-12-04: PostgreSQL 18.7, PostGIS available but not installed.
 - Integration suite takes about seven to eight minutes against the Neon dev branch; use a 600s command timeout.
 
@@ -424,10 +426,24 @@ Test harness is available from M1.11; record runs here:
 | 2026-12-05 | `npx vitest run tests/unit/password.test.js` (M6.3) | Pass | Known flake passes in isolation |
 | 2026-12-05 | `npm test` (M6.3, full rerun) | Pass | 44 unit test files, 403 tests |
 | 2026-12-05 | `npm run build` (M6.3) | Pass | Production build succeeds; adds `/api/v1/tasks/[id]/messages` |
+| 2026-12-06 | `npx vitest run tests/unit/storage.test.js tests/unit/messaging.test.js` (M6.4) | Pass | 38 validation, authorization, attachment-linking, and download-guard tests |
+| 2026-12-06 | `npm run test:integration -- tests/integration/messaging.test.js` (M6.4) | Pass | 5 DB-backed tests including task attachment read, message attachment send/list, and participant-only downloads (66s) |
+| 2026-12-06 | `npm run test:integration -- tests/integration/uploads.test.js` (M6.4) | Pass | Existing verification upload/download regression suite (2 tests, 49s) |
+| 2026-12-06 | `npm run test:integration -- tests/integration/task-drafts.test.js` (M6.4) | Pass | Task detail regression with attachment join (7 tests, 42s) |
+| 2026-12-06 | `npm run lint` (M6.4) | Pass | 0 errors, 0 warnings |
+| 2026-12-06 | `npm test` (M6.4) | Pass | 44 unit test files, 410 tests; no bcrypt flake |
+| 2026-12-06 | `npm run build` (M6.4) | Pass | Production build succeeds; no new routes |
 
 ## Work log
 
 Newest entries at the top. Do not delete history; append corrections instead.
+
+### 2026-12-06 — M6.4 — Private task and message attachments
+
+- Changed: on `feat/m6.4-attachments`, extended `src/modules/storage/uploads.validation.js` to accept `task_attachment` and `message_attachment` purposes, PDF/JPEG/PNG/WebP files, and a 10 MB limit. `uploads.service.js` now resolves purpose-specific targets and server-generated keys (`task-attachments/...`, `message-attachments/...`), enforces task ownership for task files, and enforces customer/provider offer-or-conversation eligibility for message files. Task uploads insert a `task_attachments` row on completion; message uploads are linked to a message when sent. `src/modules/messaging/messaging.service.js` accepts `attachmentUploadIds` (max five), verifies each upload is completed, owned by the sender, scoped to the same task, and unused, then inserts `message_attachments` and returns attachment metadata with `uploadId`. Message lists now include attachments. `getUploadDownloadUrl` authorizes non-owners by upload purpose: MFA admin for verification documents, conversation participants for message files, and task owner for task files. `src/modules/tasks/task-drafts.service.js` includes task attachments (with `uploadId`) in `GET /tasks/{id}`. Updated `docs/03-api-specification.md` and mirrored the payload/purpose details into the generated complete documentation.
+- Tests: `npx vitest run tests/unit/storage.test.js tests/unit/messaging.test.js` pass (38 tests); `npm run test:integration -- tests/integration/messaging.test.js` pass (5 tests, ~66s); `npm run test:integration -- tests/integration/uploads.test.js` pass (2 tests, ~49s); `npm run test:integration -- tests/integration/task-drafts.test.js` pass (7 tests, ~42s); `npm run lint` pass; `npm test` pass (44 files / 410 tests); `npm run build` pass.
+- Blockers: no magic-byte/content inspection, malware scanning, or abandoned-upload cleanup; declared size/type are validated at presign and completion only checks object existence. Messages still require non-empty text, so attachment-only messages are unsupported. Task attachments are owner-only on task read and have no dedicated upload/list route or provider visibility. The full integration suite was not rerun, only the three affected files. R2 bucket lifecycle/retention remains a vendor item.
+- Next step: M6.5 — in-app notifications and Resend email adapter with retryable jobs.
 
 ### 2026-12-05 — M6.3 — Task conversations and messages
 

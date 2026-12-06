@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { RateLimitError } from "@/lib/api/rate-limit.js";
-import { conversations, messages } from "@/lib/db/schema/messaging.js";
+import {
+  conversations,
+  messageAttachments,
+  messages,
+} from "@/lib/db/schema/messaging.js";
 import { providerProfiles } from "@/lib/db/schema/providers.js";
 import { offers, tasks } from "@/lib/db/schema/tasks.js";
+import { uploads } from "@/lib/db/schema/uploads.js";
 import { ForbiddenError } from "@/modules/auth/authorization.js";
 import {
   ConversationClosedError,
+  MessageAttachmentError,
   MessageNotAllowedError,
   listTaskMessages,
   sendTaskMessage,
@@ -23,6 +29,7 @@ const TASK_ID = "44444444-4444-4444-8444-444444444444";
 const PROVIDER_ID = "55555555-5555-4555-8555-555555555555";
 const CONVERSATION_ID = "66666666-6666-4666-8666-666666666666";
 const MESSAGE_ID = "77777777-7777-4777-8777-777777777777";
+const UPLOAD_ID = "88888888-8888-4888-8888-888888888888";
 const NOW = new Date("2026-12-06T10:00:00Z");
 
 function buildTask(overrides = {}) {
@@ -73,16 +80,54 @@ function buildMessage(overrides = {}) {
   };
 }
 
+function buildUpload(overrides = {}) {
+  return {
+    id: UPLOAD_ID,
+    userId: PROVIDER_USER,
+    purpose: "message_attachment",
+    objectKey: `message-attachments/${TASK_ID}/${PROVIDER_USER}/photo.jpg`,
+    fileName: "photo.jpg",
+    mimeType: "image/jpeg",
+    sizeBytes: 2048,
+    status: "completed",
+    relatedEntityType: "message_attachment",
+    relatedEntityId: TASK_ID,
+    createdAt: NOW,
+    completedAt: NOW,
+    ...overrides,
+  };
+}
+
+function buildAttachment(overrides = {}) {
+  const upload = buildUpload();
+
+  return {
+    id: "99999999-9999-4999-8999-999999999999",
+    messageId: MESSAGE_ID,
+    conversationId: CONVERSATION_ID,
+    uploaderUserId: PROVIDER_USER,
+    objectKey: upload.objectKey,
+    fileName: upload.fileName,
+    mimeType: upload.mimeType,
+    sizeBytes: upload.sizeBytes,
+    createdAt: NOW,
+    ...overrides,
+  };
+}
+
 function createFakeDatabase({
   task = buildTask(),
   profiles = [buildProfile()],
   offerRows = [{ id: "offer-1" }],
   existingConversations = [],
   messageRows = [],
+  uploadRows = [],
+  attachmentRows = [],
   conflictOnConversationInsert = false,
 } = {}) {
   const insertedConversations = [];
   const insertedMessages = [];
+  const insertedAttachments = [];
   const updates = [];
 
   function rowsFor(table) {
@@ -91,6 +136,8 @@ function createFakeDatabase({
     if (table === offers) return offerRows;
     if (table === conversations) return existingConversations;
     if (table === messages) return messageRows;
+    if (table === uploads) return uploadRows;
+    if (table === messageAttachments) return attachmentRows;
     return [];
   }
 
@@ -151,6 +198,16 @@ function createFakeDatabase({
           return { returning: () => Promise.resolve([row]) };
         }
 
+        if (table === messageAttachments) {
+          const rows = values.map((value, index) => ({
+            id: `attachment-${index}`,
+            ...value,
+          }));
+          insertedAttachments.push(...rows);
+
+          return { returning: () => Promise.resolve(rows) };
+        }
+
         throw new Error("Unexpected insert");
       },
     }),
@@ -170,6 +227,7 @@ function createFakeDatabase({
     database,
     insertedConversations,
     insertedMessages,
+    insertedAttachments,
     updates,
   };
 }
@@ -189,6 +247,7 @@ describe("validateMessageCreate", () => {
     expect(input).toEqual({
       body: "Hello there",
       providerProfileId: PROVIDER_ID,
+      attachmentUploadIds: [],
     });
   });
 
@@ -208,6 +267,39 @@ describe("validateMessageCreate", () => {
     expect(() =>
       validateMessageCreate({ body: "Hello", providerProfileId: "not-a-uuid" }),
     ).toThrow("Provider profile ID must be a valid UUID.");
+  });
+
+  it("accepts unique attachment upload IDs", () => {
+    const input = validateMessageCreate({
+      body: "See the photo.",
+      attachmentUploadIds: [UPLOAD_ID],
+    });
+
+    expect(input.attachmentUploadIds).toEqual([UPLOAD_ID]);
+  });
+
+  it("rejects invalid, duplicate, or excessive attachment upload IDs", () => {
+    expect(() =>
+      validateMessageCreate({ body: "Hello", attachmentUploadIds: ["nope"] }),
+    ).toThrow("Attachment upload IDs must be valid UUIDs.");
+
+    expect(() =>
+      validateMessageCreate({
+        body: "Hello",
+        attachmentUploadIds: [UPLOAD_ID, UPLOAD_ID],
+      }),
+    ).toThrow("Attachment upload IDs must be unique.");
+
+    expect(() =>
+      validateMessageCreate({
+        body: "Hello",
+        attachmentUploadIds: Array.from(
+          { length: 6 },
+          (_, index) =>
+            `88888888-8888-4888-8888-${String(index).padStart(12, "0")}`,
+        ),
+      }),
+    ).toThrow("A message can include at most 5 attachments.");
   });
 });
 
@@ -500,6 +592,108 @@ describe("sendTaskMessage", () => {
 
     expect(result.conversationId).toBe(CONVERSATION_ID);
     expect(fake.insertedConversations).toHaveLength(0);
+  });
+
+  it("attaches completed message uploads owned by the sender", async () => {
+    const fake = createFakeDatabase({
+      uploadRows: [buildUpload()],
+    });
+
+    const result = await sendTaskMessage(
+      { id: PROVIDER_USER },
+      TASK_ID,
+      {
+        body: "Here is the photo.",
+        providerProfileId: null,
+        attachmentUploadIds: [UPLOAD_ID],
+      },
+      {
+        database: fake.database,
+        now: NOW,
+        rateLimiter: allowedRateLimiter,
+      },
+    );
+
+    expect(result.attachments).toEqual([
+      expect.objectContaining({
+        uploadId: UPLOAD_ID,
+        fileName: "photo.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: 2048,
+      }),
+    ]);
+    expect(fake.insertedAttachments[0]).toMatchObject({
+      messageId: MESSAGE_ID,
+      conversationId: CONVERSATION_ID,
+      uploaderUserId: PROVIDER_USER,
+      objectKey: buildUpload().objectKey,
+    });
+  });
+
+  it("includes attachments when listing messages", async () => {
+    const fake = createFakeDatabase({
+      existingConversations: [buildConversation()],
+      messageRows: [buildMessage()],
+      uploadRows: [buildUpload()],
+      attachmentRows: [buildAttachment()],
+    });
+
+    const result = await listTaskMessages(
+      { id: CUSTOMER },
+      TASK_ID,
+      {},
+      { database: fake.database },
+    );
+
+    expect(result.items[0].attachments).toEqual([
+      expect.objectContaining({
+        uploadId: UPLOAD_ID,
+        fileName: "photo.jpg",
+      }),
+    ]);
+  });
+
+  it("rejects incomplete, foreign, or already-attached uploads", async () => {
+    const incomplete = createFakeDatabase({
+      uploadRows: [buildUpload({ status: "pending" })],
+    });
+
+    await expect(
+      sendTaskMessage(
+        { id: PROVIDER_USER },
+        TASK_ID,
+        {
+          body: "Here is the photo.",
+          providerProfileId: null,
+          attachmentUploadIds: [UPLOAD_ID],
+        },
+        {
+          database: incomplete.database,
+          rateLimiter: allowedRateLimiter,
+        },
+      ),
+    ).rejects.toBeInstanceOf(MessageAttachmentError);
+
+    const alreadyAttached = createFakeDatabase({
+      uploadRows: [buildUpload()],
+      attachmentRows: [buildAttachment()],
+    });
+
+    await expect(
+      sendTaskMessage(
+        { id: PROVIDER_USER },
+        TASK_ID,
+        {
+          body: "Here is the photo.",
+          providerProfileId: null,
+          attachmentUploadIds: [UPLOAD_ID],
+        },
+        {
+          database: alreadyAttached.database,
+          rateLimiter: allowedRateLimiter,
+        },
+      ),
+    ).rejects.toBeInstanceOf(MessageAttachmentError);
   });
 
   it("enforces the messaging rate limit", async () => {

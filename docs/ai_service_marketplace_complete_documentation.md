@@ -542,6 +542,8 @@ Use explicit timezone semantics and UTC storage. Prevent concurrent booking conf
 
 Messaging is available after a provider submits an offer. Check participant authorization for each message and file. Use server-generated object keys, content and size validation, private storage, short-lived signed URLs, and malware-scanning consideration.
 
+`POST /uploads/presign` accepts `purpose` values `verification_document`, `task_attachment`, and `message_attachment`; `relatedEntityId` identifies the verification or task. PDF, JPEG, PNG, and WebP files up to 10 MB are supported. Message sends reference completed message-upload IDs through an optional `attachmentUploadIds` array (maximum five), and `GET /tasks/{id}/messages` returns each message's attachments. Task attachments are returned on `GET /tasks/{id}`. Downloads always re-check participant authorization before issuing a short-lived signed URL.
+
 ## 10. Notifications and support
 
 - `GET /notifications`

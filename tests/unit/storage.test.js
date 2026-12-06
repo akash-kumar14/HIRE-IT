@@ -135,6 +135,21 @@ describe("upload validation", () => {
     expect(validatePresignRequest(valid)).toEqual(valid);
   });
 
+  it("accepts message and task attachment purposes", () => {
+    for (const purpose of ["message_attachment", "task_attachment"]) {
+      expect(validatePresignRequest({ ...valid, purpose })).toEqual({
+        ...valid,
+        purpose,
+      });
+    }
+  });
+
+  it("rejects unsupported upload purposes", () => {
+    expect(() =>
+      validatePresignRequest({ ...valid, purpose: "public_avatar" }),
+    ).toThrow("Unsupported upload purpose.");
+  });
+
   it("rejects unsupported file types", () => {
     expect(() =>
       validatePresignRequest({ ...valid, mimeType: "text/html" }),
